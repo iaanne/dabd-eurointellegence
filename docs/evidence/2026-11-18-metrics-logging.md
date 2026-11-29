@@ -98,11 +98,22 @@ karena proyek belum punya email atau Slack.
 | `EuroGridNodeCpuHigh` | CPU host di atas 85% | 5 menit | warning | nad | webhook lokal |
 | `EuroGridNodeMemoryLow` | memori tersedia di bawah 10% | 5 menit | critical | nad | webhook lokal |
 | `EuroGridExporterDown` | `up{job="eurogrid"} == 0` | 2 menit | warning | nad | webhook lokal |
+| `EuroGridStreamLagHigh` | `redpanda_kafka_consumer_group_lag_sum` di atas 5.000 pesan | 15 menit | warning | nad | webhook lokal |
 
-Dua alert terakhir adalah tambahan: satu untuk resource kritis yang lebih spesifik
-(memori), satu untuk keandalan pengukuran itu sendiri.
+Dua alert resource (`EuroGridNodeMemoryLow` dan `EuroGridExporterDown`) adalah
+tambahan: satu untuk resource kritis yang lebih spesifik (memori), satu untuk
+keandalan pengukuran itu sendiri.
 
-`promtool check rules` menerima berkas aturan (5 rules) dan `amtool check-config`
+`EuroGridStreamLagHigh` melengkapi syarat F-15 "lag stream tinggi". Nama metrik
+diambil dari daftar metrik publik Redpanda (endpoint `/public_metrics`, awalan
+`redpanda_`), bukan tebakan. Metrik itu hanya muncul bila dua syarat terpenuhi:
+properti klaster `enable_consumer_group_metrics` memuat `consumer_lag`, dan ada job
+scrape `redpanda` dengan `metrics_path: /public_metrics` ke port 9644. Karena
+Redpanda belum ada di `compose.yaml` dan belum ada kelompok konsumen, alert ini
+diam: tanpa seri metrik, aturan tidak pernah bernilai benar. Ambang 5.000 pesan
+masih awal dan ditinjau setelah stream berjalan.
+
+`promtool check rules` menerima berkas aturan (6 rules) dan `amtool check-config`
 menerima konfigurasi Alertmanager.
 
 ### Bukti alert menyala lalu pulih
@@ -132,3 +143,62 @@ CPU dan memori host bergerak. Dua panel sempat diperbaiki setelah terlihat di la
 panel error menampilkan "No data" (diganti dengan `... or vector(0)`) dan legenda
 tabel terlalu ramai karena ikut menampilkan tabel bantuan (disaring dengan
 `table!~".*_quality_report|.*_quarantine"`).
+
+## Pembaruan 2026-11-29: alert lag stream dan bukti alert job gagal
+
+### Aturan lag stream
+
+`EuroGridStreamLagHigh` ditambahkan memakai metrik publik Redpanda:
+
+```yaml
+expr: redpanda_kafka_consumer_group_lag_sum{redpanda_group!~"^_"} > 5000
+for: 15m
+```
+
+Metrik hanya muncul bila `enable_consumer_group_metrics` memuat `consumer_lag`
+dan ada job scrape `redpanda` ke port 9644 dengan `metrics_path: /public_metrics`.
+Redpanda belum berjalan di stack ini, jadi aturan masih diam; ambang 5.000 pesan
+masih awal dan ditinjau setelah stream berjalan.
+
+### Alert job gagal: firing lalu resolved
+
+Kegagalan dibuat sengaja dengan menjalankan `silver-daily` memakai dataset yang
+tidak ada:
+
+```text
+parameters: {"datasets": ["energi"]}
+ValueError: Dataset Silver tidak dikenal: energi.
+```
+
+Urutan yang tercatat, waktu UTC 2026-11-29:
+
+| Waktu | Kejadian | Sumber |
+| --- | --- | --- |
+| 14:46:02 | run `silver-daily` masuk SCHEDULED | Prefect |
+| 14:48:32 | run FAILED (`ValueError` di atas) | Prefect |
+| 14:50:03 | `EuroGridFlowRunFailed` pending | Prometheus |
+| 14:51:03 | `EuroGridFlowRunFailed` firing | Prometheus |
+| 14:51:09 | notifikasi `firing` diterima | alert sink |
+| 14:51:55 | run `silver-daily` berikutnya COMPLETED | Prefect |
+| 14:53:07 | alert tidak lagi ada di Prometheus | Prometheus |
+| 14:53:09 | notifikasi `resolved` diterima | alert sink |
+
+Baris sink yang tersimpan:
+
+```json
+{"received_at": "2026-11-29T14:51:09.572Z", "status": "firing", "alertname": "EuroGridFlowRunFailed", "summary": "Flow silver-daily gagal pada run terakhir", ...}
+{"received_at": "2026-11-29T14:53:09.576Z", "status": "resolved", "alertname": "EuroGridFlowRunFailed", "summary": "Flow silver-daily gagal pada run terakhir", ...}
+```
+
+Jadi dua tipe alert wajib F-15 sekarang punya bukti: `EuroGridExporterDown`
+(2026-11-18) dan `EuroGridFlowRunFailed` (2026-11-29). Alert lag stream belum
+bisa dibuktikan karena Redpanda belum jalan.
+
+### Keadaan saat pemeriksaan
+
+`EuroGridFlowRunFailed` untuk `bronze-daily` sedang firing sejak 14:30 UTC karena
+sumber Energy-Charts tidak bisa dihubungi: `ConnectError: Connection refused`
+dari worker, dan `https://api.energy-charts.info` juga timeout dari host.
+Kegagalannya bukan di kode proyek; alert tetap firing sampai sumber pulih dan
+Bronze berhasil ditulis lagi.
+
