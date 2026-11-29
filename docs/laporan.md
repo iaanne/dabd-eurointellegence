@@ -1,0 +1,287 @@
+# Laporan Proyek DABD: EuroGrid Intelligence
+
+Platform data kelistrikan Eropa untuk tugas besar mata kuliah. Dokumen ini
+merangkum kondisi implementasi per 30 November 2026. Commit terakhir di `main`
+adalah `47de5f0`, merge PR #7 tanggal 29 November 2026. Pekerjaan 29 dan 30
+November berada di branch `feat/lokal-30nov` dan belum di-commit.
+
+## 1. Ringkasan
+
+EuroGrid menarik data pembangkitan, beban, harga, dan cuaca dari tiga penyedia
+terbuka, menyimpannya sebagai lakehouse, lalu menyajikannya lewat Trino. Empat
+dataset batch aktif: pembangkitan per jenis, harga DE-LU, beban aktual DE-LU,
+dan cuaca Berlin per jam. Satu dataset stream, `entsoe.actual_load`, berjalan
+lewat Redpanda.
+
+Data mengalir dalam dua jalur:
+
+- Batch harian lewat Prefect, jadwal 05.00 zona Europe/Berlin.
+- Streaming beban aktual lewat Redpanda, producer polling tiap 300 detik.
+
+Parquet stream diterbitkan tiap jam ke tabel Bronze event, lalu
+divalidasi di Silver dan digabungkan ke Gold. Hasil akhirnya dibaca oleh
+dashboard Streamlit dan API FastAPI. Model prakiraan beban dilatih dengan
+scikit-learn dan dicatat di MLflow.
+
+## 2. Status saat ini
+
+| Bagian | Status | Keterangan |
+| --- | --- | --- |
+| Bronze batch | Jalan | Empat dataset dari Energy-Charts, ENTSO-E, Open-Meteo |
+| Bronze streaming | Jalan | Satu dataset, dedup persisten, watermark, DLQ |
+| Jembatan stream | Jalan | Parquet stream ke Bronze, Silver, dan Gold tiap jam |
+| Silver | Jalan | Quality gate, karantina, laporan mutu, lima dataset |
+| Gold | Jalan | Tiga mart, tabel prediksi, sepuluh query analitik |
+| Katalog dan lineage | Jalan | Katalog 14 entri; lineage Gold terbukti di Marquez |
+| Metrik dan log | Jalan | Prometheus, Grafana, log JSON |
+| Alert | Jalan | Enam aturan; exporter, CPU, job gagal, dan lag stream terbukti |
+| ML dan inference | Jalan | Dua eksperimen, artefak model, prediksi, dan payload rusak terdokumentasi |
+| Dashboard | Jalan | Streamlit, empat metrik, lima grafik, freshness, refresh 60 detik |
+| API | Jalan | FastAPI, JWT, tiga peran, audit log, OpenAPI |
+| Backup dan restore | Jalan | Restore destruktif diuji, RTO 88 detik, RPO 0 pada snapshot |
+| Tes | Jalan | 161 tes lulus lewat `make test` |
+
+## 3. Arsitektur
+
+```mermaid
+flowchart LR
+    A[Energy-Charts] --> B[Prefect Bronze flow]
+    C[ENTSO-E] --> B
+    D[Open-Meteo] --> B
+    C --> E[Producer Redpanda]
+    E --> F[(Topik entsoe.actual_load)]
+    F --> G[Consumer parquet]
+    B --> H[(Bronze parquet)]
+    G --> S[Stream publish]
+    S --> T[(Bronze stream)]
+    H --> I[Publish Iceberg]
+    T --> I
+    I --> J[(Garage S3)]
+    J --> K[Trino]
+    H --> L[Silver quality gate]
+    T --> L
+    L --> M[Silver tables]
+    M --> N[Katalog dan lineage]
+    N --> O[Marquez]
+    M --> P[Gold marts]
+    P --> K
+    K --> Q[Dashboard Streamlit]
+    K --> R[API FastAPI]
+    I --> U[Prometheus]
+    U --> V[Grafana]
+    U --> W[Alertmanager]
+```
+
+Penjelasan istilah:
+
+- Lakehouse: kumpulan tabel analitik di atas object storage, di sini Garage.
+- Bronze, Silver, Gold: lapisan data mentah, tervalidasi, dan siap analisis.
+- Quality gate: pemeriksaan otomatis yang menolak atau mengarantina data buruk.
+- Stream publish: proses yang mengubah parquet event menjadi tabel Bronze dan Silver.
+
+## 4. Stack dan service
+
+Seluruh stack berjalan lewat Podman Compose dalam satu berkas `compose.yaml`
+berisi 24 service.
+
+| Kelompok | Service | Port |
+| --- | --- | --- |
+| Storage | `garage`, `garage-webui` | 3900, 3903, 3909 |
+| Katalog | `postgres`, `iceberg-rest` | 5432, 8181 |
+| Orkestrasi | `prefect-server`, `prefect-worker` | 4200 |
+| Streaming | `redpanda`, `redpanda-topics`, `streaming-producer`, `streaming-consumer` | 9092, 9644, 38082 |
+| Query | `trino` | 8081 |
+| ML dan BI | `mlflow`, `metabase` | 5000, 3000 |
+| Serving | `dashboard`, `api` | 8501, 8000 |
+| Lineage | `marquez-db`, `marquez`, `marquez-web` | 5001, 3002 |
+| Observability | `metrics-exporter`, `prometheus`, `alertmanager`, `alert-sink`, `node-exporter`, `grafana` | 9101, 9090, 9093, 8080, 9100, 3001 |
+
+Semua port terikat ke `127.0.0.1`, kecuali Kafka API Redpanda, Garage, Prefect,
+dan Iceberg REST yang memang perlu diakses dari host.
+
+Dua puluh tiga layanan yang berjalan terus sudah punya `healthcheck` di compose.
+Satu pengecualian adalah `redpanda-topics`, service one-shot yang membuat topic
+lalu keluar.
+
+## 5. Status fitur F-01 sampai F-18
+
+| ID | Fitur | Pemilik | Status | Catatan |
+| --- | --- | --- | --- | --- |
+| F-01 | Deployment dan isolasi service | Ian | Selesai | 24 service, 23 punya healthcheck; `redpanda-topics` one-shot dikecualikan |
+| F-02 | Batch dan penjadwalan | Ian | Selesai | Prefect harian, batch idempoten lewat checksum |
+| F-03 | Transformasi incremental dan backfill | Jim | Selesai | Backfill 14-16 November dua kali menghasilkan isi identik |
+| F-04 | Stream processing | El | Selesai | Satu dataset, lag terpantau, commit manual |
+| F-05 | Event-time dan deduplikasi | El | Selesai | Dedup SQLite, watermark 15 menit, DLQ |
+| F-06 | Medallion architecture | Ian, Nad | Selesai | Bronze, Silver, dan Gold terisi; stream ikut lewat jembatan stream |
+| F-07 | Penyimpanan analitik | Ian | Selesai | Iceberg REST, katalog Postgres, data di Garage |
+| F-08 | Quality gate | Nad | Selesai | Lima dataset, karantina, ambang 1 persen |
+| F-09 | Metadata dan lineage | Nad | Selesai | Katalog 14 entri dan lineage Gold terbukti di Marquez |
+| F-10 | Serving SQL dan API | Jim, El | Selesai | Tiga mart, sepuluh query dieksekusi, tiga endpoint baca, OpenAPI |
+| F-11 | Dataset ML dan versioning | Jim | Selesai | Dua run MLflow, metrik, parameter, dan artefak di `data/models` |
+| F-12 | Integrasi inference | Jim | Selesai | 1.008 prediksi, 24 baris malformed ditandai |
+| F-13 | Dashboard analitik | El | Selesai | Streamlit, empat metrik, lima grafik, dua filter, refresh 60 detik |
+| F-14 | Metrik dan log terstruktur | Nad | Selesai | Prometheus, Grafana, log JSON dengan `run_id` |
+| F-15 | Alert teruji | Nad | Selesai | Enam aturan; job gagal dan lag stream punya bukti firing/resolved |
+| F-16 | Keamanan dan audit | El | Selesai | JWT, tiga peran, PBKDF2, audit JSONL; rate limit belum |
+| F-17 | Recovery dan backup | Ian | Selesai | Restore destruktif, RTO 88 detik, RPO 0 pada snapshot |
+| F-18 | Tes dan reproducibility | Nad | Sebagian | 161 tes; bukti clone bersih terakhir 112 tes |
+
+## 6. Isi lakehouse
+
+Snapshot 29 November 2026, dibaca langsung dari Trino.
+
+| Layer | Tabel | Baris |
+| --- | --- | ---: |
+| Bronze | `energy_charts_public_power` | 54.432 |
+| Bronze | `energy_charts_price` | 2.592 |
+| Bronze | `open_meteo_weather_hourly` | 2.592 |
+| Bronze | `entsoe_actual_load` | 2.496 |
+| Bronze | `entsoe_actual_load_stream` | 707 |
+| Silver | `energy_charts_public_power` | 42.336 |
+| Silver | `energy_charts_price` | 2.016 |
+| Silver | `open_meteo_weather_hourly` | 2.016 |
+| Silver | `entsoe_actual_load` | 1.920 |
+| Silver | `entsoe_actual_load_stream` | 707 |
+| Gold | `mart_hourly_mix` | 10.584 |
+| Gold | `mart_daily_price` | 22 |
+| Gold | `mart_forecast_features` | 504 |
+| Gold | `ml_load_predictions` | 1.008 |
+
+Data Gold mencakup 1 sampai 22 November 2026. Stream mencakup 14 sampai 23
+November. Tabel stream berisi 707 event unik setelah filter DE_LU dan dedup
+berdasarkan `event_id`.
+
+## 7. Alur batch dan streaming
+
+Batch:
+
+- Deployment `bronze-daily/production`, cron `0 5 * * *` Europe/Berlin.
+- Empat task ingest, lalu `publish-bronze-iceberg` dan `sync-bronze-garage`.
+- Setelah publish, `trigger-silver` memicu `silver-daily/production`.
+- Silver tidak punya cron sendiri dan memicu `gold-daily/production` bila tidak
+  ada dataset yang `blocked`.
+- Gold membangun tiga mart dan menjalankan batch inference.
+
+Streaming:
+
+- `streaming-producer` polling ENTSO-E tiap 300 detik untuk DE_LU, NL, GB.
+- Event dikirim ke topik `entsoe.actual_load`.
+- Consumer memakai dedup SQLite, watermark 15 menit, DLQ, dan commit offset
+  manual setelah parquet selesai ditulis.
+- `stream-publish/hourly` berjalan tiap jam, membaca parquet stream, menulis
+  `bronze.entsoe_actual_load_stream` dengan grain per event dan
+  `silver.entsoe_actual_load_stream` tervalidasi, lalu memicu Gold dengan
+  `run_ml=false`.
+- Saat ini jembatan hanya memproses DE_LU. NL dan GB belum masuk Gold.
+
+## 8. Cara menjalankan
+
+Prasyarat: Podman, `podman-compose`, Python 3.12, dan `uv`.
+
+```bash
+make setup              # pasang dependensi, termasuk extra dev
+make test               # 161 tes
+make prefect-up         # Prefect server dan worker
+make prefect-deploy     # daftarkan empat deployment
+make prefect-run        # jalankan satu run batch
+make streaming-build    # bangun image streaming
+make streaming-up       # Redpanda, topik, producer, consumer
+make stream-publish     # terbitkan event stream ke Bronze, Silver, Gold
+make trino-up
+make dashboard-up
+make api-up
+make monitoring-up
+make backup
+```
+
+Urutan lengkap dari clone ada di `README.md`. Isi `.env` dari `.env.example`,
+lalu isi token ENTSO-E, kata sandi Postgres, kredensial Garage, kata sandi
+Grafana, dan `API_JWT_SECRET`.
+
+## 9. Pengujian
+
+- `uv run pytest` melaporkan 161 tes lulus pada kondisi ini.
+- `make test` menjalankan perintah yang sama.
+- Tes mencakup ingest, revisi sumber, Silver, katalog, lineage, metrik, alert,
+  konfigurasi Prefect, streaming, API, dashboard, penerbitan stream, dan
+  penggabungan Gold.
+- `podman-compose -f compose.yaml config -q` memvalidasi seluruh berkas compose.
+- Bukti clone bersih terakhir masih 84 tes di
+  `docs/evidence/2026-11-19-clone-bersih.md`, sehingga perlu diulang.
+
+## 10. Bukti
+
+Seluruh bukti ada di `docs/evidence/`.
+
+| Berkas | Isi |
+| --- | --- |
+| `2026-11-09-ingest-bronze.md` | Ingest Bronze dan batch idempoten |
+| `2026-11-10-garage-iceberg.md` | Garage dan katalog Iceberg |
+| `2026-11-10-prefect-deployment.md` | Deployment Prefect |
+| `2026-11-10-entsoe-postgres-iceberg.md` | ENTSO-E dan katalog Postgres |
+| `2026-11-13-redpanda-trino.md` | Redpanda dan Trino |
+| `2026-11-14-platform-f01-f17.md` | Platform, backup, restore, pembaruan 29 November |
+| `2026-11-18-silver-quality-gate.md` | Quality gate Silver |
+| `2026-11-18-catalog-lineage.md` | Katalog dan lineage |
+| `2026-11-29-lineage-gold.png` | Tangkapan lineage Gold di Marquez |
+| `2026-11-18-metrics-logging.md` | Metrik dan log |
+| `2026-11-19-revisi-sumber-dan-pemicu-silver.md` | Revisi sumber dan pemicu Silver |
+| `2026-11-19-clone-bersih.md` | Tes dari clone bersih, 84 tes |
+| `2026-11-29-api-jwt.md` | API, JWT, peran, audit log |
+| `2026-11-29-dashboard-streamlit.md` | Dashboard Streamlit dan tangkapan layar |
+| `2026-11-29-restore-rto-rpo.md` | Restore destruktif, RTO dan RPO |
+| `2026-11-29-streaming-event-time.md` | Dedup, watermark, DLQ, commit manual |
+| `2026-11-30-stream-batch-bridge.md` | Jembatan parquet stream ke Gold |
+| `2026-11-30-gold-10-queries.md` | Keluaran 10 query Gold di Trino |
+| `2026-11-30-ml-and-backfill.md` | Eksperimen MLflow, prediksi, payload rusak, dan backfill idempoten |
+
+## 11. Keterbatasan dan risiko
+
+- Artefak model disimpan di `data/models`, bukan object storage MLflow.
+  Prediksi lama per `model_version` belum punya kebijakan retensi.
+- Jembatan stream hanya memproses DE_LU. Tabel Bronze dan Silver stream
+  bertambah secara append, dan berkas parquet kosong atau rusak dilewati.
+- Gold dibangun ulang penuh setiap penerbitan stream, tanpa training atau
+  inference ulang.
+- API memakai akun demo bila `EUROGRID_API_USERS` kosong. Bila
+  `API_JWT_SECRET` kosong, rahasia dibuat acak per proses. Rate limit belum ada,
+  dan audit log belum dirotasi.
+- Backup belum mencakup Redpanda, alert, Prometheus, Grafana, dan Marquez. RPO
+  dengan penulisan aktif belum diuji.
+- Token ENTSO-E sempat tercetak di log container sebelum diperbaiki. Token
+  sebaiknya dirotasi.
+- Angka baris di dokumen ini adalah snapshot 30 November, bukan hasil hitung
+  ulang otomatis.
+- Seluruh pekerjaan 29 dan 30 November belum di-commit.
+
+## 12. Rencana berikutnya
+
+| Prioritas | Pekerjaan | Pemilik | Ukuran selesai |
+| --- | --- | --- | --- |
+| 1 | Bukti clone bersih dengan 161 tes | Nad | `make test` lulus dari clone baru |
+| 2 | Commit dan push seluruh pekerjaan | Tim | Branch bersih, CI atau tes lokal lulus |
+
+## 13. Struktur repositori
+
+```text
+flows/            flow Prefect batch, Gold, dan stream-publish
+src/eurogrid/     paket Python: ingest, silver, gold, streaming, api, dashboard
+infra/            konfigurasi dan image Garage, Iceberg, Prefect, Trino,
+                  MLflow, API, dashboard, Prometheus, Grafana
+tests/            161 tes
+docs/             PRD, arsitektur, kontrak data, bukti
+config/           katalog dataset dan konfigurasi streaming
+data/bronze/      parquet lokal
+```
+
+## 14. Tim
+
+| Nama | Peran |
+| --- | --- |
+| Ian | Platform, storage, deployment, backup |
+| Nad | Kualitas data, katalog, lineage, observability, tes |
+| Jim | Analitik, Gold, ML |
+| El | Serving, dashboard, keamanan, stream |
+
+El dan Elias adalah orang yang sama. Dokumen sebelumnya menampilkan keduanya
+sebagai dua anggota terpisah.

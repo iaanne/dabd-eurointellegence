@@ -28,11 +28,26 @@ prefect = [
 streaming = [
   "kafka-python-ng>=2.2.2",
 ]
+api = [
+  "fastapi>=0.115",
+  "pyjwt>=2.9",
+  "trino>=0.330",
+  "uvicorn>=0.30",
+]
+dashboard = [
+  "plotly>=5.24",
+  "streamlit>=1.37",
+  "trino>=0.330",
+]
 dev = [
   # Tes membaca flows/, jadi Prefect harus ada di lingkungan pengembangan.
   "prefect>=3",
   "pytest>=8",
   "respx>=0.21",
+  # Tes API mengimpor FastAPI, PyJWT, dan klien Trino.
+  "fastapi>=0.115",
+  "pyjwt>=2.9",
+  "trino>=0.330",
 ]
 
 [project.scripts]

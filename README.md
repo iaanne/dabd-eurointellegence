@@ -18,18 +18,27 @@ menerbitkannya sebagai tabel Iceberg di Garage S3, lalu menyajikannya lewat Trin
 | 6 | Pelengkap F-01 (MLflow, Metabase, Prometheus, Grafana) dan F-17 (backup, rehearsal restore, uji restart) | [`docs/evidence/2026-11-14-platform-f01-f17.md`](docs/evidence/2026-11-14-platform-f01-f17.md) |
 | 7 | Silver quality gate, revisi sumber, katalog dan lineage, metrik dan log, lima alert (F-08, F-09, F-14, F-15) | [`docs/evidence/2026-11-18-silver-quality-gate.md`](docs/evidence/2026-11-18-silver-quality-gate.md) |
 | 8 | Streaming ENTSO-E ke Redpanda, consumer menulis parquet ke Bronze (F-04, F-05) | [`docs/evidence/2026-11-13-redpanda-trino.md`](docs/evidence/2026-11-13-redpanda-trino.md) |
+| 9 | Dashboard Gold dengan Streamlit, empat metrik bisnis dan dua filter (F-13) | [`docs/evidence/2026-11-29-dashboard-streamlit.md`](docs/evidence/2026-11-29-dashboard-streamlit.md) |
+| 10 | API Gold dengan FastAPI, JWT, tiga peran, dan audit log (F-10 API, F-16) | [`docs/evidence/2026-11-29-api-jwt.md`](docs/evidence/2026-11-29-api-jwt.md) |
+| 11 | Event-time, dedup persisten, DLQ, dan commit manual pada consumer stream (F-04, F-05) | [`docs/evidence/2026-11-29-streaming-event-time.md`](docs/evidence/2026-11-29-streaming-event-time.md) |
+| 12 | Restore destruktif penuh, RTO 88 detik, RPO 0 untuk snapshot, Gold tanpa duplikasi (F-17) | [`docs/evidence/2026-11-29-restore-rto-rpo.md`](docs/evidence/2026-11-29-restore-rto-rpo.md) |
+| 13 | Jembatan batch stream ke Bronze, Silver, Gold, dan grafik rekonsiliasi dashboard | [`docs/evidence/2026-11-30-stream-batch-bridge.md`](docs/evidence/2026-11-30-stream-batch-bridge.md) |
+| 14 | Keluaran 10 query Gold di Trino, jumlah baris dan tiga contoh per query (F-10 SQL) | [`docs/evidence/2026-11-30-gold-10-queries.md`](docs/evidence/2026-11-30-gold-10-queries.md) |
+| 15 | Backfill idempoten, dua eksperimen MLflow, artefak model, dan prediksi dengan payload rusak (F-03, F-11, F-12) | [`docs/evidence/2026-11-30-ml-and-backfill.md`](docs/evidence/2026-11-30-ml-and-backfill.md) |
 
-Tabel Bronze di namespace `bronze`:
+Tabel Bronze di namespace `bronze` (snapshot 29 November 2026):
 
 | Tabel | Isi | Baris saat ini |
 | --- | --- | --- |
-| `bronze.energy_charts_public_power` | Pembangkitan per jenis di Jerman | 22.176 |
-| `bronze.energy_charts_price` | Harga DE-LU | 1.056 |
-| `bronze.open_meteo_weather_hourly` | Cuaca Berlin per jam | 1.056 |
-| `bronze.entsoe_actual_load` | Beban aktual DE-LU dari ENTSO-E | 960 |
+| `bronze.energy_charts_public_power` | Pembangkitan per jenis di Jerman | 54.432 |
+| `bronze.energy_charts_price` | Harga DE-LU | 2.592 |
+| `bronze.open_meteo_weather_hourly` | Cuaca Berlin per jam | 2.592 |
+| `bronze.entsoe_actual_load` | Beban aktual DE-LU dari ENTSO-E | 2.496 |
+| `bronze.entsoe_actual_load_stream` | Hasil stream-publish DE_LU | 707 |
 
 Jumlah baris bergerak mengikuti rentang yang di-ingest. Silver tersedia lewat
-quality gate di `flows/silver_daily.py`; Gold belum ada.
+quality gate di `flows/silver_daily.py`, Gold dibangun oleh `flows/gold_daily.py`,
+dan dashboard analitik ada di `src/eurogrid/dashboard/`.
 Rencana lengkap ada di [`docs/PRD.md`](docs/PRD.md) dan
 [`docs/architecture.md`](docs/architecture.md).
 
@@ -44,6 +53,7 @@ infra/iceberg/      image Iceberg REST dengan driver JDBC Postgres
 infra/prefect/      Dockerfile dan entrypoint worker Prefect
 infra/trino/        konfigurasi Trino dan katalog Iceberg
 infra/mlflow/       image MLflow dengan driver Postgres
+infra/dashboard/    image Streamlit untuk dashboard Gold
 infra/prometheus/   target scrape Prometheus
 infra/grafana/      provisioning datasource Grafana
 tests/              uji otomatis pytest
@@ -68,32 +78,227 @@ uv sync --extra dev
 make test
 ```
 
-## Menjalankan
+## Urutan menjalankan dari nol
+
+Ikuti berurutan. Semua perintah `make` memakai project Podman `eurogrid`, jadi
+container proyek lain tidak ikut tersentuh.
+
+### 1. Siapkan berkas dan dependensi
 
 ```bash
-make test              # uji otomatis
-make demo              # tarik tujuh hari terakhir untuk empat dataset
-make publish-iceberg   # terbitkan batch lokal sebagai tabel Iceberg
-make sync-bronze       # salin batch mentah ke bucket Garage
-make prefect-up        # server dan worker Prefect
-make redpanda-up       # broker stream dan topic
-make trino-up          # lapisan serving SQL
-make monitoring-up     # Prometheus dan Grafana
-```
-
-`make demo` menarik empat sumber: `public_power` Jerman, `price` DE-LU, cuaca
-Berlin, dan beban aktual DE-LU dari ENTSO-E.
-
-Bila `make` tidak tersedia (misalnya PowerShell di Windows), perintah yang sama
-dijalankan langsung:
-
-```powershell
+cp .env.example .env
+chmod 600 .env
 uv sync --extra dev
-uv run pytest
+make test
 ```
+
+Isi `.env` sebelum melanjutkan: `ENTSOE_API_TOKEN`, `POSTGRES_PASSWORD`,
+`GRAFANA_ADMIN_PASSWORD`, dan `API_JWT_SECRET` minimal 32 karakter. Nilai
+`GARAGE_S3_ACCESS_KEY` dan `GARAGE_S3_SECRET_KEY` diisi pada langkah 2 setelah
+kunci Garage dibuat. Bila `API_JWT_SECRET` kosong, API membuat rahasia acak per
+proses, sehingga token tidak berlaku setelah restart.
+
+### 2. Nyalakan storage dan katalog
+
+```bash
+podman-compose -p eurogrid up -d garage garage-webui postgres
+podman ps --filter name=eurogrid-garage --format '{{.Names}} {{.Status}}'
+```
+
+Bucket dan kunci Garage hanya dibuat sekali. Lewati perintah `create` bila bucket
+sudah ada.
+
+```bash
+podman exec eurogrid-garage /garage bucket create eurogrid-bronze
+podman exec eurogrid-garage /garage bucket create eurogrid-warehouse
+podman exec eurogrid-garage /garage key create eurogrid-app
+```
+
+Perintah terakhir mencetak Key ID dan Secret key. Salin keduanya ke `.env`
+sebagai `GARAGE_S3_ACCESS_KEY` dan `GARAGE_S3_SECRET_KEY`, lalu beri izin pada
+kedua bucket:
+
+```bash
+podman exec eurogrid-garage /garage bucket allow --read --write --owner eurogrid-bronze --key eurogrid-app
+podman exec eurogrid-garage /garage bucket allow --read --write --owner eurogrid-warehouse --key eurogrid-app
+```
+
+### 3. Nyalakan katalog Iceberg dan Trino
+
+```bash
+podman-compose -p eurogrid up -d iceberg-rest trino
+podman exec eurogrid-trino trino --execute "SHOW SCHEMAS FROM iceberg"
+```
+
+Tunggu sampai perintah terakhir menampilkan `bronze`, `silver`, dan `gold`. Trino
+butuh sekitar 30 sampai 60 detik pada start pertama.
+
+### 4. Tarik data batch
+
+```bash
+make demo
+```
+
+Empat dataset: `public_power` Jerman, `price` DE-LU, cuaca Berlin, dan beban
+aktual DE-LU dari ENTSO-E. Bila token ENTSO-E belum aktif, jalankan tiga dataset
+pertama saja:
+
+```bash
+make demo-power demo-price demo-weather
+```
+
+### 5. Jalankan pipeline Bronze, Silver, dan Gold
+
+Jalur utama memakai Prefect. Lineage opsional dinyalakan lebih dulu agar event
+OpenLineage punya tujuan.
+
+```bash
+podman-compose -p eurogrid up -d marquez-db marquez marquez-web   # opsional
+make prefect-up
+make prefect-deploy
+make prefect-run
+```
+
+Urutan yang terjadi:
+
+1. `bronze-daily` menarik data tujuh hari terakhir.
+2. Bronze diterbitkan ke Iceberg dan arsip mentah disalin ke Garage.
+3. `trigger-silver` memicu `silver-daily` setelah Bronze selesai.
+4. Quality gate Silver berjalan, lalu `silver-daily` memicu `gold-daily`.
+5. Gold membangun tiga mart dan menjalankan batch inference.
+
+Pantau di http://localhost:4200 atau ikuti log worker dengan `make prefect-logs`.
+Start pertama membangun image worker dan membutuhkan jaringan.
+
+Alternatif tanpa Prefect, hanya bila tabel Silver sudah ada:
+
+```bash
+make publish-iceberg
+make sync-bronze
+uv run --extra iceberg eurogrid publish-gold
+```
+
+### 6. Cek tabel Gold
+
+```bash
+make trino-query Q="SELECT COUNT(*) FROM iceberg.gold.mart_hourly_mix"
+make trino-query Q="SELECT COUNT(*) FROM iceberg.gold.mart_daily_price"
+```
+
+Keduanya harus mengembalikan angka lebih dari nol. Bila nol, Gold belum terisi
+dan dashboard akan menampilkan keadaan kosong.
+
+### 7. Latih model dan tulis prediksi
+
+```bash
+make mlflow-up
+make train-ml
+make predict-ml
+```
+
+`train-ml` mencatat dua eksperimen ke MLflow di http://127.0.0.1:5000.
+`predict-ml` menulis tabel `gold.ml_load_predictions`, yang dipakai grafik
+prediksi di dashboard dan endpoint `/v1/predictions`.
+
+### 8. Streaming opsional
+
+```bash
+make streaming-build
+make streaming-up
+make streaming-logs
+make stream-publish      # terbitkan event stream ke Bronze, Silver, lalu Gold
+```
+
+Streaming menulis parquet ke `data/bronze/entsoe_actual_load/`. Build pertama
+membutuhkan jaringan. Bila `streaming-build` dilewati, image lama bisa tertinggal.
+`make stream-publish` menjalankan jembatan stream yang sama dengan deployment
+Prefect `stream-publish/hourly`.
+
+### 9. Nyalakan dashboard Gold
+
+```bash
+make dashboard-up
+```
+
+Buka http://127.0.0.1:8501. Dasbor membaca tabel Gold lewat Trino. Kalau port
+8501 sudah dipakai, hentikan aplikasi lain atau jalankan di host dengan port lain:
+
+```bash
+uv run --extra dashboard streamlit run src/eurogrid/dashboard/app.py --server.port 8511
+```
+
+### 10. Nyalakan API Gold
+
+```bash
+make api-up
+```
+
+Dokumentasi interaktif ada di http://127.0.0.1:8000/docs. Tanpa
+`EUROGRID_API_USERS`, API memakai akun demo `viewer`, `operator`, dan `admin`
+dengan kata sandi sama dengan nama akun. Contoh memanggil endpoint:
+
+```bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"viewer","password":"viewer"}' | jq -r .access_token)
+
+curl -s "http://127.0.0.1:8000/v1/price/daily?start=2026-11-16&end=2026-11-22" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### 11. Nyalakan monitoring dan alert
+
+```bash
+make monitoring-up
+```
+
+Prometheus di http://127.0.0.1:9090, Grafana di http://127.0.0.1:3001, dan
+Alertmanager di http://127.0.0.1:9093. Penerima alert lokal ada di
+http://127.0.0.1:8080/alerts. Lineage, bila dinyalakan pada langkah 5, terlihat
+di http://127.0.0.1:3002.
+
+### 12. Nyalakan seluruh stack sekaligus
+
+Setelah langkah 1 sampai 6 selesai, sisa service dapat dinyalakan bersama:
+
+```bash
+podman-compose -p eurogrid up -d --build
+```
+
+Perintah ini membangun image Iceberg, worker Prefect, streaming, dashboard, dan
+API. Start pertama bisa memakan beberapa menit dan membutuhkan jaringan.
+
+### 13. Mematikan stack
+
+```bash
+podman-compose -p eurogrid stop
+```
+
+Data tetap tersimpan di volume Podman. Jangan memakai `down -v` kecuali memang
+ingin menghapus Garage, Postgres, dan seluruh tabel Iceberg.
+
+### Ringkasan urutan
+
+```text
+.env dan dependensi
+garage + postgres
+bucket dan key Garage
+iceberg-rest + trino
+make demo
+prefect-up + prefect-deploy + prefect-run
+cek Gold di Trino
+mlflow + train-ml + predict-ml
+dashboard-up
+api-up
+monitoring-up
+```
+
+`make demo` menarik empat sumber dan `make test` menjalankan seluruh uji. Bila
+`make` tidak tersedia, misalnya PowerShell di Windows, perintah yang setara
+adalah `uv sync --extra dev` lalu `uv run pytest`.
 
 `uv run pytest` adalah satu perintah tes yang dipakai `make test`, jadi hasilnya
-sama. Sudah diuji dari clone bersih: 84 tes lulus.
+sama. Hasil `make test` saat ini: 161 tes lulus.
 
 ## Stack container
 
@@ -114,7 +319,9 @@ podman-compose -p eurogrid up -d
 | Redpanda HTTP Proxy | http://localhost:38082 | Pandaproxy |
 | Trino | http://localhost:8081 | katalog `iceberg`, koneksi ke Iceberg REST |
 | MLflow | http://127.0.0.1:5000 | eksperimen Jim (F-11), backend Postgres dan volume `mlflow-data` |
-| Metabase | http://localhost:3000 | dashboard El (F-13), metadata di Postgres |
+| Metabase | http://localhost:3000 | masih ada di stack, tetapi dashboard El (F-13) memakai Streamlit |
+| Dashboard Streamlit | http://127.0.0.1:8501 | dashboard El (F-13) membaca tabel Gold lewat Trino |
+| API Gold | http://127.0.0.1:8000 | FastAPI, JWT, peran, dan audit log; `/docs` untuk OpenAPI |
 | Marquez API | http://127.0.0.1:5001 | lineage OpenLineage |
 | Marquez Web | http://127.0.0.1:3002 | tampilan lineage |
 | Prometheus | http://127.0.0.1:9090 | metrik pipeline, node, dan Redpanda |
@@ -159,6 +366,8 @@ Deployment harian `bronze-daily/production`:
 - Task `trigger-silver` memicu run `silver-daily/production` tepat setelah tabel
   Bronze terbit, tanpa menunggu hasilnya.
 - Deployment `silver-daily/production` sengaja tidak punya cron sendiri.
+- Deployment `stream-publish/hourly` berjalan tiap jam, mengangkat parquet
+  stream ke Bronze, lalu memicu Silver untuk dataset stream.
 - Work pool `eurogrid-pool` tipe process, jadwal Bronze cron `0 5 * * *` zona
   `Europe/Berlin`, parameter bawaan `days=7` (tujuh hari bergulir sampai kemarin).
 
@@ -203,20 +412,61 @@ ENTSO-E tiap `ENTSOE_POLLING_INTERVAL` detik, consumer menulis parquet ke
 `data/bronze/entsoe_actual_load/`.
 
 ```bash
+make streaming-build   # bangun image setelah kode berubah
 make streaming-up      # nyalakan Redpanda, topik, producer, consumer
 make streaming-logs    # ikuti log keduanya
 make streaming-down    # hentikan producer dan consumer
+make stream-publish    # terbitkan event stream ke Bronze, Silver, lalu Gold
 ```
 
+Perilaku consumer:
+
+- Dedup berdasarkan `event_id` disimpan di SQLite
+  `data/checkpoints/entsoe_actual_load/state.sqlite`, jadi bertahan setelah
+  restart. Catatan lebih tua dari `ENTSOE_DEDUP_RETENTION_HOURS` dibuang.
+- Watermark 15 menit (`ENTSOE_WATERMARK_MINUTES`). Event yang lebih tua dari
+  watermark dikurangi toleransi tetap ditulis, tetapi `metadata.late` diisi
+  `true` agar bisa diperiksa atau difilter.
+- Event tanpa kolom wajib, negara tidak dikenal, atau JSON rusak dikirim ke
+  `eurogrid.events.dlq` beserta `reason`, `failed_at`, dan isi record.
+- Offset Kafka di-commit manual setelah parquet selesai ditulis, sehingga
+  restart tidak kehilangan batch yang masih di memori. Semantiknya
+  at-least-once: crash tepat setelah tulis berkas sebelum catat dedup dapat
+  menghasilkan satu baris ganda, bukan kehilangan data.
+
 Variabel lingkungan yang dibaca (`REDPANDA_BROKERS`, `REDPANDA_STREAM_TOPIC`,
-`REDPANDA_GROUP_ID`) sudah diisi di `compose.yaml`, nilai bawaannya ada di
-`.env.example`. Smoke test broker:
+`REDPANDA_GROUP_ID`, `REDPANDA_DLQ_TOPIC`, `ENTSOE_WATERMARK_MINUTES`,
+`ENTSOE_DEDUP_RETENTION_HOURS`) sudah diisi di `compose.yaml`, nilai bawaannya
+ada di `.env.example`. Smoke test broker:
 
 ```bash
 uv run --extra streaming python scripts/redpanda_smoke.py
 ```
 
 Redpanda memakai protokol Kafka, jadi kliennya tetap pustaka `kafka-python-ng`.
+
+### Jembatan stream ke Gold
+
+Parquet stream tidak dibaca langsung oleh Trino. `make stream-publish` membaca
+parquet, lalu menerbitkan dua tabel:
+
+- `bronze.entsoe_actual_load_stream`, grain per `event_id`.
+- `silver.entsoe_actual_load_stream`, sudah lolos aturan kualitas dan dipetakan
+  ke kolom batch.
+
+Hanya `DE_LU` yang diterbitkan. Berkas parquet kosong atau rusak dilewati agar
+satu berkas gagal tidak menghentikan run.
+
+```bash
+make stream-publish   # jalankan manual
+```
+
+Deployment Prefect `stream-publish/hourly` menjalankan langkah yang sama setiap
+jam, lalu memicu `gold-daily` dengan `run_ml=false`. Gold menggabungkan Silver
+stream dengan beban batch, menyaring `country=de`, dan menyamakan `series_id`
+kosong menjadi `"1"`. Dashboard menampilkan hasilnya pada grafik "Rekonsiliasi
+beban". Bukti ada di
+[`docs/evidence/2026-11-30-stream-batch-bridge.md`](docs/evidence/2026-11-30-stream-batch-bridge.md).
 
 ## Trino
 
@@ -248,11 +498,78 @@ MLflow dipakai Jim untuk pelacakan eksperimen (F-11). Backend store di Postgres
 (database `mlflow`), artefak di volume `mlflow-data`. Jim cukup menunjuk
 `MLFLOW_TRACKING_URI=http://localhost:5000` (sudah ada di `.env.example`).
 
+## Dashboard
+
+Dashboard F-13 memakai Streamlit dan Plotly, bukan Metabase. Alasannya ada di
+ADR-06 pada [`docs/architecture.md`](docs/architecture.md): Streamlit tidak
+memerlukan driver JDBC tambahan dan cukup untuk empat metrik bisnis. Metabase
+tetap ada di stack, tetapi tidak dipakai untuk F-13.
+
+```bash
+make dashboard-up      # container, http://127.0.0.1:8501
+make dashboard-local   # jalankan di host, Trino di localhost:8081
+```
+
+Prasyarat: tabel Gold sudah terbit (`make publish-gold`) dan Trino hidup.
+Dashboard menampilkan harga rata-rata harian, beban puncak, porsi energi
+terbarukan, galat prediksi, indikator freshness, dan empat grafik. Filter yang
+tersedia: rentang tanggal, negara, dan zona harga. Data disegarkan otomatis
+setiap 60 detik.
+
+Variabel lingkungan: `TRINO_HOST`, `TRINO_PORT`, `TRINO_CATALOG`,
+`TRINO_SCHEMA`, dan `DASHBOARD_REFRESH_SECONDS`. Di dalam compose, host diisi
+`trino`.
+
+## API
+
+API baca Gold memakai FastAPI, JWT HS256, dan tiga peran: `viewer`, `operator`,
+dan `admin`. Dokumentasi interaktif ada di http://127.0.0.1:8000/docs dan skema
+OpenAPI di `/openapi.json`.
+
+```bash
+make api-up      # container, http://127.0.0.1:8000
+make api-local   # jalankan di host, Trino di localhost:8081
+```
+
+Tanpa `EUROGRID_API_USERS`, API memakai akun demo `viewer`, `operator`, dan
+`admin` dengan kata sandi sama dengan nama akun. Akun demo hanya untuk localhost.
+Untuk akun sendiri, buat entri dengan:
+
+```bash
+uv run eurogrid hash-password --username nadia --role operator
+# tempel keluarannya ke EUROGRID_API_USERS=nama:hash:peran,...
+```
+
+Ambil token lalu panggil endpoint:
+
+```bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"viewer","password":"viewer"}' | jq -r .access_token)
+
+curl -s "http://127.0.0.1:8000/v1/price/daily?start=2026-11-16&end=2026-11-22" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Endpoint | Peran | Isi |
+| --- | --- | --- |
+| `POST /auth/token` | publik | Tukar nama akun dan kata sandi menjadi token |
+| `GET /v1/mix/hourly` | semua | Bauran pembangkitan per jam |
+| `GET /v1/price/daily` | semua | Ringkasan harga harian per zona |
+| `GET /v1/predictions` | semua | Prediksi model versus beban aktual |
+| `GET /v1/me` | semua | Identitas dan peran dari token |
+| `GET /v1/admin/audit` | admin | Audit log terakhir |
+
+Tanggal salah menghasilkan 422 dengan pesan jelas, sedangkan gangguan Trino
+menghasilkan 503. Token berlaku `API_TOKEN_TTL_MINUTES` menit, bawaan 60. Audit
+ditulis ke `data/audit/api.jsonl` untuk login berhasil, login gagal, akses admin,
+dan query gagal. Rate limit belum dipakai.
+
 ## Backup dan restore
 
 F-17, milik Platform. Backup konsisten, penulis dihentikan sejenak, berisi
-`pg_dump` ketiga database (`iceberg`, `mlflow`, `metabase`) plus tar volume
-Garage dan artefak MLflow, ditulis ke `~/Backups/eurogrid/<timestamp UTC>`:
+`pg_dump` ketiga database (`iceberg`, `mlflow`, `metabase`), tar volume Garage,
+artefak MLflow, dan state Prefect, ditulis ke `~/Backups/eurogrid/<timestamp UTC>`:
 
 ```bash
 make backup                          # buat backup
@@ -260,10 +577,25 @@ make restore-verify SRC=<dir>        # rehearsal restore non-destruktif
 ```
 
 `restore-verify` mengembalikan dump ke database scratch, membandingkan checksum
-tiap tabel, lalu mengekstrak tar dan membandingkannya dengan volume live. Volume
-dan database live tidak diubah. Restore penuh yang destruktif
-(`CONFIRM=yes scripts/restore.sh <dir> --force`) belum diuji dan perlu
-persetujuan eksplisit.
+tiap tabel, mengekstrak tar dan membandingkannya dengan volume live, lalu
+memeriksa integritas SQLite Garage dan Prefect. Volume dan database live tidak
+diubah.
+
+Restore penuh yang destruktif menghentikan stack, mengosongkan database dan
+volume, lalu mengisi ulang dari backup:
+
+```bash
+CONFIRM=yes scripts/restore.sh <dir> --force
+```
+
+Uji 29 November 2026 menyelesaikan restore dalam 88 detik sampai Trino siap.
+RPO terukur 0 untuk snapshot tanpa penulisan baru. Isi Gold identik setelah
+restore, dan `publish-gold` ulang tidak menggandakan baris. Rincian ada di
+[`docs/evidence/2026-11-29-restore-rto-rpo.md`](docs/evidence/2026-11-29-restore-rto-rpo.md).
+
+Perintah destruktif ini menghapus database dan volume live. Pastikan rehearsal
+lolos dan backup berada di disk berbeda. Redpanda, alert, dan monitoring belum
+termasuk backup.
 
 ## Iceberg
 
@@ -377,6 +709,7 @@ Rincian kontrak data ada di [`docs/data-contract.md`](docs/data-contract.md).
 | [`docs/architecture.md`](docs/architecture.md) | Arsitektur target, ADR-01 sampai ADR-05, batas resource |
 | [`docs/data-contract.md`](docs/data-contract.md) | Kontrak data dan envelope stream |
 | [`prefect.md`](prefect.md) | Penjelasan tab UI Prefect dan perintah cepat |
+| [`docs/demo-script.md`](docs/demo-script.md) | Urutan demo lima menit untuk presentasi dan video |
 | [`docs/evidence/`](docs/evidence/) | Bukti pengujian dan hasil ingest |
 
 ## Tim
@@ -387,13 +720,8 @@ Rincian peran, RACI, dan milestone ada di [`docs/TEAM.pdf`](docs/TEAM.pdf).
 
 ## Langkah berikutnya
 
-1. Silver: normalisasi, quality gate, dan tabel karantina.
-2. Gold: tiga mart, sepuluh query, lalu Trino sebagai lapisan serving.
-3. Stream producer dan consumer Redpanda dengan dedup dan DLQ. Broker dan topic
-   `eurogrid.events` serta `eurogrid.events.dlq` sudah jalan, yang belum ada
-   adalah producer, consumer, dan dedup.
-4. Model prakiraan beban, MLflow, API, dan dashboard.
-5. Observability, alert, keamanan, dan backup lanjutan.
+1. Bukti clone bersih dengan 161 tes (Nad).
+2. Commit dan push seluruh pekerjaan (tim).
 
 ## Lisensi
 

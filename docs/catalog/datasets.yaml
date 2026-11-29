@@ -119,11 +119,12 @@ datasets:
     owner: El
     description: >-
       Event beban aktual dari consumer stream, setelah validasi field wajib,
-      negara, dan unit. Ditulis oleh `eurogrid stream-publish`.
+      negara, dan unit. Hanya DE_LU yang diterbitkan oleh
+      `eurogrid stream-publish`.
     grain: per event, interval 15 menit
     business_key: [event_id]
     retention_days: null
-    refresh: "berkelanjutan (consumer Redpanda)"
+    refresh: "tiap jam lewat stream-publish/hourly"
     license: ENTSO-E Transparency Platform
     columns: [event_id, source, dataset, country_code, event_time, ingestion_time, value, unit, series_id, bidding_zone]
 
@@ -132,12 +133,12 @@ datasets:
     source: bronze.entsoe_actual_load_stream
     owner: El
     description: >-
-      Event stream yang lolos aturan kualitas `entsoe_actual_load` (rentang
-      nilai, unit, duplikat) dan ditulis ke Iceberg.
+      Event stream yang lolos aturan kualitas `entsoe_actual_load` dan sudah
+      dipetakan ke kolom batch. Hanya DE_LU.
     grain: 15 menit per seri stream
-    business_key: [series_id, timestamp_utc]
+    business_key: [bidding_zone, series_id, timestamp_utc]
     retention_days: 365
-    refresh: "berkelanjutan (consumer Redpanda)"
+    refresh: "tiap jam lewat stream-publish/hourly"
     license: ENTSO-E Transparency Platform
     quality_gate: aturan entsoe_actual_load di src/eurogrid/silver/rules.py
 
