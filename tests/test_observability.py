@@ -176,6 +176,8 @@ def test_prometheus_menjaring_exporter_node_dan_diri_sendiri():
     assert jobs["eurogrid"]["static_configs"][0]["targets"] == ["metrics-exporter:9101"]
     assert jobs["node"]["static_configs"][0]["targets"] == ["node-exporter:9100"]
     assert "prometheus" in jobs
+    assert jobs["redpanda"]["metrics_path"] == "/public_metrics"
+    assert jobs["redpanda"]["static_configs"][0]["targets"] == ["redpanda:9644"]
     assert config["rule_files"] == ["/etc/prometheus/alerts.yml"]
     assert config["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"] == [
         "alertmanager:9093"
@@ -196,7 +198,12 @@ def _alert_rules() -> dict[str, dict]:
 def test_tiga_alert_wajib_punya_ambang_jendela_pemilik_dan_kanal():
     rules = _alert_rules()
 
-    for nama in ("EuroGridFlowRunFailed", "EuroGridDataStale", "EuroGridNodeCpuHigh"):
+    for nama in (
+        "EuroGridFlowRunFailed",
+        "EuroGridDataStale",
+        "EuroGridStreamLagHigh",
+        "EuroGridNodeCpuHigh",
+    ):
         rule = rules[nama]
         assert rule["expr"].strip(), nama
         assert rule["for"], nama
@@ -213,6 +220,15 @@ def test_alert_job_gagal_melihat_status_run_terakhir():
     assert rules["EuroGridFlowRunFailed"]["labels"]["severity"] == "critical"
     assert "eurogrid_table_freshness_seconds" in rules["EuroGridDataStale"]["expr"]
     assert "node_cpu_seconds_total" in rules["EuroGridNodeCpuHigh"]["expr"]
+
+
+def test_alert_lag_stream_memakai_metrik_publik_redpanda():
+    rules = _alert_rules()
+    rule = rules["EuroGridStreamLagHigh"]
+
+    assert "redpanda_kafka_consumer_group_lag_sum" in rule["expr"]
+    assert rule["labels"]["severity"] == "warning"
+    assert "enable_consumer_group_metrics" in rule["annotations"]["description"]
 
 
 def test_alertmanager_mengirim_ke_penerima_lokal():
@@ -281,3 +297,13 @@ def test_compose_menyertakan_pemantauan_dan_alert():
         assert nama in services, nama
     assert "9093:9093" in services["alertmanager"]["ports"][-1]
     assert "8080:8080" in services["alert-sink"]["ports"][-1]
+
+
+def test_redpanda_mengaktifkan_metrik_lag_konsumen():
+    """Metrik lag hanya keluar bila properti klaster ini diset."""
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    perintah = compose["services"]["redpanda-topics"]["command"][0]
+
+    assert "/v1/cluster_config" in perintah
+    assert "enable_consumer_group_metrics" in perintah
+    assert "consumer_lag" in perintah

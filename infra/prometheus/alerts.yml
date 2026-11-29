@@ -30,6 +30,27 @@ groups:
             Bronze berjalan harian; umur di atas 48 jam berarti dua jadwal
             terlewat. Periksa worker Prefect dan sumber datanya.
 
+      - alert: EuroGridStreamLagHigh
+        # Metrik publik Redpanda (/public_metrics). Hanya muncul bila properti
+        # klaster enable_consumer_group_metrics memuat consumer_lag dan ada job
+        # scrape redpanda dengan metrics_path /public_metrics.
+        expr: redpanda_kafka_consumer_group_lag_sum{redpanda_group!~"^_"} > 5000
+        for: 15m
+        labels:
+          severity: warning
+          owner: nad
+          channel: webhook-lokal
+        annotations:
+          summary: "Lag stream {{ $labels.redpanda_group }} di atas 5.000 pesan selama 15 menit"
+          description: >-
+            Total offset tertunda kelompok konsumen {{ $labels.redpanda_group }}
+            mencapai {{ $value | printf "%.0f" }} pesan. Konsumen stream tertinggal
+            dari produsen, sehingga Silver dari jalur stream akan basi. Periksa
+            worker konsumen dan hubungi pemilik stream (El). Bila alert tidak
+            pernah muncul padahal stream jalan, cek job scrape redpanda dan
+            properti enable_consumer_group_metrics yang harus memuat consumer_lag.
+            Ambang 5.000 pesan masih awal dan ditinjau setelah stream berjalan.
+
       - alert: EuroGridNodeCpuHigh
         expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
         for: 5m

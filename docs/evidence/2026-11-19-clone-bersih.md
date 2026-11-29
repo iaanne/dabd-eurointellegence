@@ -43,3 +43,80 @@ lulus 84 tes.
 - Makefile tetap memakai Podman sesuai keputusan tim; tidak diubah ke Docker.
 - Yang belum bisa dibuktikan: satu perintah compose untuk seluruh stack, karena
   Trino, Redpanda, Metabase, FastAPI, dan MLflow belum ada di `compose.yaml`.
+
+## Pembaruan 2026-11-29
+
+Clone baru dijalankan lagi setelah Gold dan ML masuk ke `nad`.
+
+```powershell
+git clone <repo lokal> C:\Users\ASUS\AppData\Local\Temp\opencode\clone-nad-2026-11-29
+cd C:\Users\ASUS\AppData\Local\Temp\opencode\clone-nad-2026-11-29
+git checkout nad
+uv sync --extra dev
+uv run pytest
+```
+
+Hasil:
+
+```text
+commit: 73bbee5
+uv: uv 0.10.7 (08ab1a344 2026-02-27)
+106 passed in 57.31s
+```
+
+Jumlah tes naik dari 84 menjadi 106 karena Gold, query Trino, ML, streaming, dan
+lineage menambah berkas tes. Angka 156 yang disebut dalam review tidak cocok
+dengan hasil `pytest` di repo ini; yang terhitung 106.
+
+`make` tidak terpasang di mesin ini, jadi `uv run pytest` dijalankan langsung;
+isinya sama dengan target `test` di Makefile.
+
+Catatan lama bahwa Trino, Redpanda, MLflow, dan Metabase belum ada di
+`compose.yaml` sudah tidak berlaku: keempatnya ada sekarang, walaupun Trino,
+Redpanda, dan MLflow belum dijalankan saat pemeriksaan ini.
+
+## Pembaruan kedua 2026-11-29: setelah tabel stream
+
+Clone diulang setelah pekerjaan stream masuk (sink Iceberg, katalog 14 dataset,
+metrik publik Redpanda).
+
+```text
+commit: a49d9bb
+uv sync --extra dev
+112 passed in 28.43s
+```
+
+Kenaikannya dari 106: lima tes pemetaan sink stream di `tests/test_stream_sink.py`
+dan satu tes konfigurasi Redpanda di `tests/test_observability.py`.
+
+Soal angka 156 yang disebut dalam review: tidak ada perintah di repo ini yang
+menghasilkan 156. `pytest` mencacah 112 item pada commit ini, dan 106 pada commit
+sebelum pekerjaan stream. Angka 156 tidak ditulis di dokumen ini karena tidak ada
+hasil pemeriksaan yang mendukungnya; kalau angka itu berasal dari perintah atau
+cabang lain, perintahnya perlu disebutkan dulu supaya bisa diperiksa.
+
+## Pembaruan ketiga 2026-11-30: rebase dan clone dari GitHub
+
+`nad` diperiksa lagi setelah PR #7 dibuka. Rebase di atas `origin/main` tidak
+mengubah commit karena branch sudah berada di atas `62fd74a`:
+
+```text
+git rebase origin/main
+Current branch nad is up to date.
+```
+
+Clone bersih diambil dari GitHub, bukan dari working tree, pada commit `003e8a8`:
+
+```text
+git clone --branch nad https://github.com/iaanne/dabd-eurointellegence.git
+cd clone-nad-2026-11-30
+uv sync --extra dev
+uv run pytest
+112 passed in 34.28s
+```
+
+`pytest` mencacah 112 fungsi tes pada commit ini. Angka 158 yang disebut dalam
+review tidak dapat direproduksi: gabungan nama tes dari kelima branch tetap 112,
+dan tidak ada perintah di repo ini yang menghasilkan 158.
+
+

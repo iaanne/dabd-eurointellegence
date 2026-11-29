@@ -77,6 +77,9 @@ streaming-down:
 
 streaming-logs:
 	podman logs -f eurogrid-streaming-producer eurogrid-streaming-consumer
+
+stream-publish:
+	podman exec eurogrid-prefect-worker eurogrid stream-publish --path /data/bronze/entsoe_actual_load
 redpanda-up:
 	podman-compose -p eurogrid up -d redpanda redpanda-topics
 

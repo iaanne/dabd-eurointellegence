@@ -233,6 +233,21 @@ services:
           fi
           sleep 2
         done
+        # Aktifkan metrik lag konsumen di /public_metrics. Properti ini milik
+        # klaster, jadi diset lewat Admin API, bukan flag `redpanda start`
+        # (flag itu hanya untuk konfigurasi node).
+        n=0
+        until curl -sf -X PUT http://redpanda:9644/v1/cluster_config \
+          -H 'Content-Type: application/json' \
+          -d '{"upsert":{"enable_consumer_group_metrics":["consumer_lag","group","partition"]},"remove":[]}'; do
+          n=$$((n+1))
+          if [ "$${n}" -ge 30 ]; then
+            echo "enable_consumer_group_metrics gagal diset" >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        echo "enable_consumer_group_metrics: consumer_lag, group, partition"
 
   trino:
     image: docker.io/trinodb/trino:484

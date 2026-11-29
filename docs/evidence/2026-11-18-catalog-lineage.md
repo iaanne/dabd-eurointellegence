@@ -118,10 +118,84 @@ benar-benar diterima fungsi flow-nya.
 
 ## 8. Yang belum
 
-* Gold belum ada, jadi rantai lineage berhenti di Silver. Edge Gold ditambahkan
-  saat F-03/F-04 dikerjakan Jim.
 * Kolom `columns` di katalog baru diisi untuk layer Bronze; tabel Silver memakai
   kolom Bronze ditambah `quality_status`, `quality_run_id`, `validated_at`,
   `unit_source`.
 * Marquez belum diamankan dengan autentikasi karena hanya mendengarkan di
   `127.0.0.1`.
+
+## 9. Pembaruan 2026-11-29: lineage sampai Gold
+
+Gold dari Jim sudah masuk, jadi rantai lineage tidak lagi berhenti di Silver.
+
+Setelah `gold-daily` dijalankan, Marquez memuat job `gold.publish` dan rantai
+penuh dari sumber sampai Gold:
+
+```text
+source.energy-charts-api.public_power
+  -> job:bronze.publish
+  -> dataset:bronze.energy_charts_public_power
+  -> job:silver.energy_charts_public_power
+  -> dataset:silver.energy_charts_public_power
+  -> job:gold.publish
+  -> dataset:gold.mart_hourly_mix
+```
+
+Angka saat pemeriksaan lineage (sebelum dua entri stream ditambahkan):
+
+```text
+katalog: 12 dataset (4 Bronze, 4 Silver, 4 Gold)
+iceberg: 20 tabel
+hilang di Iceberg: tidak ada
+tanpa metadata: tidak ada
+pemilik: Ian 4, Nad 4, Jim 4
+job Marquez: bronze.publish, silver.entsoe_actual_load,
+  silver.energy_charts_price, silver.energy_charts_public_power,
+  silver.open_meteo_weather_hourly, gold.publish
+dataset Marquez: 24 di namespace eurogrid
+```
+
+Percobaan pertama `gold-daily` dengan `run_ml=true` gagal:
+`ModuleNotFoundError: No module named 'sklearn'`, karena image worker yang sedang
+berjalan dibangun sebelum `scikit-learn` masuk ke dependensi. Setelah image
+worker dibangun ulang (`docker compose build prefect-worker`, lalu `up -d`),
+run yang sama selesai dan menerbitkan `gold.ml_load_predictions`, sehingga
+pemeriksaan katalog bersih.
+
+Catatan: artefak model ditulis ke `data/models` relatif terhadap direktori kerja
+di dalam container (`/app/data/models`), bukan ke volume `/data`. Artefak itu
+hilang saat container dibuat ulang, walaupun prediksinya sudah masuk Iceberg.
+
+Tangkapan layar UI Marquez untuk lineage `gold.mart_hourly_mix` (depth 2):
+`docs/evidence/2026-11-29-lineage-gold.png`.
+
+## 10. Jalur stream dan tabelnya
+
+Consumer Redpanda menulis Parquet ke `data/bronze/entsoe_actual_load`. Perintah
+`eurogrid stream-publish` (`src/eurogrid/streaming/sink.py`) membaca Parquet itu
+dan menerbitkan dua tabel Iceberg, jadi katalog tidak hanya mencatat rencana:
+
+| Tabel | Isi | Kunci idempoten |
+| --- | --- | --- |
+| `bronze.entsoe_actual_load_stream` | event yang lolos validasi consumer (field wajib, negara, unit) | `event_id` |
+| `silver.entsoe_actual_load_stream` | event yang lolos aturan `entsoe_actual_load` (rentang nilai, unit, duplikat) | `series_id` + `timestamp_utc` |
+
+Hasil pemeriksaan setelah kedua tabel dibuat dan diisi dari 300 event stream:
+
+```text
+bronze.entsoe_actual_load_stream: 300 baris
+silver.entsoe_actual_load_stream: 300 baris
+katalog: 14 dataset | iceberg: 22 tabel
+hilang di Iceberg: tidak ada
+tanpa metadata: tidak ada
+pemilik: El 2, Ian 4, Nad 4, Jim 4
+```
+
+Kolom `metadata` (map di Parquet) dipecah menjadi kolom `series_id` dan
+`bidding_zone` supaya tabel Iceberg tidak memakai tipe map. Perintahnya juga
+tersedia sebagai `make stream-publish`.
+
+Catatan lama bahwa tabel stream belum ada sudah tidak berlaku; catatan di kepala
+`docs/catalog/datasets.yaml` sekarang menjelaskan alur Parquet ke Iceberg.
+
+
