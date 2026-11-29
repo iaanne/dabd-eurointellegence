@@ -720,8 +720,7 @@ Rincian peran, RACI, dan milestone ada di [`docs/TEAM.pdf`](docs/TEAM.pdf).
 
 ## Langkah berikutnya
 
-1. Bukti clone bersih dengan 161 tes (Nad).
-2. Commit dan push seluruh pekerjaan (tim).
+1. Gabungkan branch `feat/lokal-30nov` ke `main` lewat pull request.
 
 ## Lisensi
 

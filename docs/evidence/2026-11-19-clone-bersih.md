@@ -120,3 +120,27 @@ review tidak dapat direproduksi: gabungan nama tes dari kelima branch tetap 112,
 dan tidak ada perintah di repo ini yang menghasilkan 158.
 
 
+
+## Pembaruan ketiga 2026-11-30: clone branch hasil merge
+
+Clone baru dibuat dari branch `feat/lokal-30nov` setelah dashboard, API, sink
+stream, bukti ML, dan perbaikan restore masuk.
+
+```bash
+git clone --branch feat/lokal-30nov git@github.com:iaanne/dabd-eurointellegence.git
+cd eurogrid-clone-final
+uv sync --extra dev
+uv run pytest
+```
+
+Hasil:
+
+```text
+commit: 30edef0
+uv sync --extra dev: berhasil
+161 passed in 7.06s
+```
+
+Angka 161 sudah mencakup tes dashboard, API, autentikasi, konsolidasi stream,
+sink Iceberg, healthcheck, dan restore. Dokumen sebelumnya yang menyebut 112
+berlaku untuk branch `nad` sebelum branch ini digabung.

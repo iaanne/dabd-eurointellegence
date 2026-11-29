@@ -124,7 +124,7 @@ lalu keluar.
 | F-15 | Alert teruji | Nad | Selesai | Enam aturan; job gagal dan lag stream punya bukti firing/resolved |
 | F-16 | Keamanan dan audit | El | Selesai | JWT, tiga peran, PBKDF2, audit JSONL; rate limit belum |
 | F-17 | Recovery dan backup | Ian | Selesai | Restore destruktif, RTO 88 detik, RPO 0 pada snapshot |
-| F-18 | Tes dan reproducibility | Nad | Sebagian | 161 tes; bukti clone bersih terakhir 112 tes |
+| F-18 | Tes dan reproducibility | Nad | Selesai | Clone branch `feat/lokal-30nov` lulus 161 tes |
 
 ## 6. Isi lakehouse
 
@@ -206,8 +206,8 @@ Grafana, dan `API_JWT_SECRET`.
   konfigurasi Prefect, streaming, API, dashboard, penerbitan stream, dan
   penggabungan Gold.
 - `podman-compose -f compose.yaml config -q` memvalidasi seluruh berkas compose.
-- Bukti clone bersih terakhir masih 84 tes di
-  `docs/evidence/2026-11-19-clone-bersih.md`, sehingga perlu diulang.
+- Clone bersih branch `feat/lokal-30nov` pada commit `30edef0` lulus 161 tes,
+  tercatat di `docs/evidence/2026-11-19-clone-bersih.md`.
 
 ## 10. Bukti
 
@@ -226,7 +226,7 @@ Seluruh bukti ada di `docs/evidence/`.
 | `2026-11-29-lineage-gold.png` | Tangkapan lineage Gold di Marquez |
 | `2026-11-18-metrics-logging.md` | Metrik dan log |
 | `2026-11-19-revisi-sumber-dan-pemicu-silver.md` | Revisi sumber dan pemicu Silver |
-| `2026-11-19-clone-bersih.md` | Tes dari clone bersih, 84 tes |
+| `2026-11-19-clone-bersih.md` | Tes dari clone bersih, terakhir 161 tes |
 | `2026-11-29-api-jwt.md` | API, JWT, peran, audit log |
 | `2026-11-29-dashboard-streamlit.md` | Dashboard Streamlit dan tangkapan layar |
 | `2026-11-29-restore-rto-rpo.md` | Restore destruktif, RTO dan RPO |
@@ -258,8 +258,7 @@ Seluruh bukti ada di `docs/evidence/`.
 
 | Prioritas | Pekerjaan | Pemilik | Ukuran selesai |
 | --- | --- | --- | --- |
-| 1 | Bukti clone bersih dengan 161 tes | Nad | `make test` lulus dari clone baru |
-| 2 | Commit dan push seluruh pekerjaan | Tim | Branch bersih, CI atau tes lokal lulus |
+| 1 | Gabungkan branch `feat/lokal-30nov` ke `main` | Tim | Pull request dan merge |
 
 ## 13. Struktur repositori
 
