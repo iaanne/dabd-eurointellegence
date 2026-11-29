@@ -40,7 +40,7 @@ def _entri(**ubah) -> dict:
 def test_katalog_repo_lengkap() -> None:
     katalog = load_catalog(KATALOG)
 
-    assert len(katalog) == 12
+    assert len(katalog) == 14
     assert {entri.layer for entri in katalog.values()} == {"bronze", "silver", "gold"}
     for nama, entri in katalog.items():
         assert entri.owner, nama
@@ -50,8 +50,8 @@ def test_katalog_repo_lengkap() -> None:
     bronze = {nama for nama, entri in katalog.items() if entri.layer == "bronze"}
     silver = {nama for nama, entri in katalog.items() if entri.layer == "silver"}
     gold = {nama for nama, entri in katalog.items() if entri.layer == "gold"}
-    assert len(bronze) == 4
-    assert len(silver) == 4
+    assert len(bronze) == 5
+    assert len(silver) == 5
     assert len(gold) == 4
     assert {nama.replace("silver.", "bronze.") for nama in silver} == bronze
 
