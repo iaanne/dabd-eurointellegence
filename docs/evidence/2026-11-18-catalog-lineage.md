@@ -118,10 +118,68 @@ benar-benar diterima fungsi flow-nya.
 
 ## 8. Yang belum
 
-* Gold belum ada, jadi rantai lineage berhenti di Silver. Edge Gold ditambahkan
-  saat F-03/F-04 dikerjakan Jim.
 * Kolom `columns` di katalog baru diisi untuk layer Bronze; tabel Silver memakai
   kolom Bronze ditambah `quality_status`, `quality_run_id`, `validated_at`,
   `unit_source`.
 * Marquez belum diamankan dengan autentikasi karena hanya mendengarkan di
   `127.0.0.1`.
+
+## 9. Pembaruan 2026-11-29: lineage sampai Gold
+
+Gold dari Jim sudah masuk, jadi rantai lineage tidak lagi berhenti di Silver.
+
+Setelah `gold-daily` dijalankan, Marquez memuat job `gold.publish` dan rantai
+penuh dari sumber sampai Gold:
+
+```text
+source.energy-charts-api.public_power
+  -> job:bronze.publish
+  -> dataset:bronze.energy_charts_public_power
+  -> job:silver.energy_charts_public_power
+  -> dataset:silver.energy_charts_public_power
+  -> job:gold.publish
+  -> dataset:gold.mart_hourly_mix
+```
+
+Angka saat pemeriksaan:
+
+```text
+katalog: 12 dataset (4 Bronze, 4 Silver, 4 Gold)
+iceberg: 19 tabel
+hilang di Iceberg: gold.ml_load_predictions
+tanpa metadata: tidak ada
+pemilik: Ian 4, Nad 4, Jim 4
+job Marquez: bronze.publish, silver.entsoe_actual_load,
+  silver.energy_charts_price, silver.energy_charts_public_power,
+  silver.open_meteo_weather_hourly, gold.publish
+dataset Marquez: 24 di namespace eurogrid
+```
+
+`gold.ml_load_predictions` belum ada karena batch inference belum pernah jalan
+di worker: image worker yang sedang berjalan dibangun sebelum `scikit-learn`
+masuk ke dependensi, sehingga run Gold dengan `run_ml=true` gagal dengan
+`ModuleNotFoundError: No module named 'sklearn'`. Tabel itu muncul setelah image
+worker dibangun ulang dan prediksi diterbitkan.
+
+Tangkapan layar UI Marquez untuk lineage `gold.mart_hourly_mix` (depth 2):
+`docs/evidence/2026-11-29-lineage-gold.png`.
+
+## 10. Jalur stream belum masuk katalog
+
+Consumer Redpanda di `src/eurogrid/streaming/consumers/entsoe_consumer.py`
+menulis Parquet ke `data/bronze/entsoe_actual_load`; ia tidak menulis tabel
+Iceberg, dan tidak ada tabel Silver dari jalur stream. Karena itu nama
+`bronze.entsoe_actual_load_stream` dan `silver.entsoe_actual_load_stream` tidak
+didaftarkan: katalog ini sengaja dicocokkan dengan tabel Iceberg yang benar-benar
+ada (`check_against_tables`), jadi menambah nama yang belum ada akan membuat
+pemeriksaan melaporkan "hilang di Iceberg".
+
+Untuk menutup celah ini salah satu dari dua hal harus terjadi:
+
+1. Consumer stream menulis ke Iceberg (keputusan El, bagian F-04/F-05), lalu dua
+   entri tadi ditambahkan; atau
+2. Katalog diberi kolom `storage` agar dataset Parquet bisa didaftarkan tanpa
+   dianggap tabel Iceberg.
+
+Catatan ini juga ditulis di kepala `docs/catalog/datasets.yaml`.
+

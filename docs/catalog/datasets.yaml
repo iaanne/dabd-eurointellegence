@@ -8,6 +8,11 @@
 #   * `owner` wajib diisi (inisial anggota tim).
 #   * `retention_days` null berarti "selama proyek berjalan".
 #   * `refresh` memakai format Prefect cron + zona waktu.
+#
+# Catatan jalur stream: consumer Redpanda belum menulis tabel Iceberg. Ia hanya
+# menaruh Parquet di `data/bronze/entsoe_actual_load`, dan belum ada tabel Silver
+# dari stream. Karena katalog ini dicocokkan dengan tabel Iceberg yang nyata,
+# dataset `*_stream` sengaja belum didaftarkan sampai tabelnya benar-benar ada.
 
 version: 1
 
