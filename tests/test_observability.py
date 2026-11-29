@@ -196,7 +196,12 @@ def _alert_rules() -> dict[str, dict]:
 def test_tiga_alert_wajib_punya_ambang_jendela_pemilik_dan_kanal():
     rules = _alert_rules()
 
-    for nama in ("EuroGridFlowRunFailed", "EuroGridDataStale", "EuroGridNodeCpuHigh"):
+    for nama in (
+        "EuroGridFlowRunFailed",
+        "EuroGridDataStale",
+        "EuroGridStreamLagHigh",
+        "EuroGridNodeCpuHigh",
+    ):
         rule = rules[nama]
         assert rule["expr"].strip(), nama
         assert rule["for"], nama
@@ -213,6 +218,15 @@ def test_alert_job_gagal_melihat_status_run_terakhir():
     assert rules["EuroGridFlowRunFailed"]["labels"]["severity"] == "critical"
     assert "eurogrid_table_freshness_seconds" in rules["EuroGridDataStale"]["expr"]
     assert "node_cpu_seconds_total" in rules["EuroGridNodeCpuHigh"]["expr"]
+
+
+def test_alert_lag_stream_memakai_metrik_publik_redpanda():
+    rules = _alert_rules()
+    rule = rules["EuroGridStreamLagHigh"]
+
+    assert "redpanda_kafka_consumer_group_lag_sum" in rule["expr"]
+    assert rule["labels"]["severity"] == "warning"
+    assert "enable_consumer_group_metrics" in rule["annotations"]["description"]
 
 
 def test_alertmanager_mengirim_ke_penerima_lokal():
