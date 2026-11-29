@@ -231,15 +231,21 @@ Energy-Charts poller -> Redpanda -> Consumer -> Bronze stream -> Silver
 | Governance | OpenLineage dan Marquez, katalog YAML | Lineage otomatis dari Prefect, ringan | OpenMetadata berat untuk satu mesin |
 | Deployment | Podman dan podman-compose | Docker tidak tersedia, kompatibel compose | Kubernetes lokal terlalu berat |
 
+Catatan implementasi 29 November 2026: dashboard F-13 memakai Streamlit, bukan
+Metabase, karena driver Trino untuk Metabase perlu dipasang terpisah dan Superset
+menambah tiga service. Keputusan dan konsekuensinya ada di ADR-06
+[`docs/architecture.md`](architecture.md).
+
 ### 8.3 Keputusan arsitektur
 
-Lima keputusan wajib didokumentasikan pada `docs/architecture.md`, yaitu ADR-01 sampai ADR-05. Ringkasnya:
+Enam keputusan wajib didokumentasikan pada `docs/architecture.md`, yaitu ADR-01 sampai ADR-06. Ringkasnya:
 
 - ADR-01: Redpanda sebagai broker, at-least-once delivery, partisi per zona, dedup di consumer.
 - ADR-02: Parquet di Garage S3, Iceberg, partisi per tanggal, retensi Bronze tanpa batas selama proyek.
 - ADR-03: Prefect untuk batch, consumer Python untuk stream, anggaran resource per service.
 - ADR-04: Batch inference sebagai jalur utama, endpoint API opsional, model baseline gradient boosting.
 - ADR-05: Backup Garage dan Postgres, RTO 30 menit, RPO 24 jam, kegagalan satu service dapat ditoleransi.
+- ADR-06: Dashboard F-13 memakai Streamlit dan Plotly, bukan Metabase, agar tidak bergantung pada driver Trino tambahan.
 
 ## 9. Alur data
 

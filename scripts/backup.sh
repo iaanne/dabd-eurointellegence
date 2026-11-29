@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Backup EuroGrid Intelligence ke direktori berbeda (F-17).
-# Isi: pg_dump ketiga database Postgres (katalog Iceberg, MLflow, Metabase)
-# dan tar volume Garage (meta + data) serta volume artefak MLflow.
+# Isi: pg_dump ketiga database Postgres (katalog Iceberg, MLflow, Metabase),
+# tar volume Garage (meta + data), artefak MLflow, dan state Prefect (SQLite).
 # Penulis dihentikan sejenak agar salinan konsisten: metadata Iceberg ada di
 # Postgres, data file ada di Garage, keduanya harus cocok satu sama lain.
 #
@@ -20,7 +20,7 @@ mkdir -p "$DEST"
 echo "== backup ke $DEST"
 echo "-- waktu (UTC): $(date -u +%FT%TZ)"
 
-WRITERS=(eurogrid-prefect-worker eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase)
+WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase)
 echo "-- hentikan penulis: ${WRITERS[*]}"
 podman stop --time 30 "${WRITERS[@]}" >/dev/null
 podman stop --time 30 eurogrid-garage >/dev/null
@@ -56,6 +56,11 @@ podman run --rm \
   -v "$DEST:/out:Z" \
   docker.io/library/postgres:16 \
   tar -C /src -cf /out/mlflow.tar mlflow-data
+podman run --rm \
+  -v "${PREFIX}_prefect-data":/src/prefect-data:ro,Z \
+  -v "$DEST:/out:Z" \
+  docker.io/library/postgres:16 \
+  tar -C /src -cf /out/prefect.tar prefect-data
 
 echo "-- checksum"
 ( cd "$DEST" && md5sum ./*.dump ./*.tar > manifest.md5 )

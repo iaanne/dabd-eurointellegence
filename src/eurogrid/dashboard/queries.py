@@ -1,0 +1,129 @@
+"""Filter dan query untuk dashboard Streamlit Gold (F-13).
+
+Modul ini tidak mengimpor Streamlit, sehingga logika filter dan SQL dapat diuji
+tanpa menjalankan antarmuka.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+import pandas as pd
+
+from ..gold.queries import GOLD_QUERIES, render_query, validate_date_range
+
+COUNTRIES = ("de", "nl", "gb")
+BIDDING_ZONES = ("DE-LU", "NL", "GB")
+DEFAULT_LOOKBACK_DAYS = 7
+
+# Nama kartu dashboard -> nama query di registri Gold.
+CARDS: dict[str, str] = {
+    "generation_mix": "hourly_generation_mix",
+    "renewable_share": "hourly_renewable_share",
+    "peak_load": "daily_peak_load_hours",
+    "price": "daily_price_summary",
+    "forecast": "load_forecast_vs_actual",
+    "reconciliation": "load_source_reconciliation",
+    "freshness": "gold_mart_freshness",
+}
+
+
+@dataclass(frozen=True)
+class DashboardFilters:
+    """Rentang tanggal dan dimensi yang dipilih pengguna."""
+
+    start: date
+    end: date
+    country: str = "de"
+    bzn: str = "DE-LU"
+
+
+def default_filters(
+    today: date | None = None, latest: date | None = None
+) -> DashboardFilters:
+    """Rentang bawaan tujuh hari yang berakhir kemarin atau di tanggal data terakhir."""
+    end = latest or (today or date.today()) - timedelta(days=1)
+    start = end - timedelta(days=DEFAULT_LOOKBACK_DAYS - 1)
+    return DashboardFilters(start=start, end=end)
+
+
+def latest_event_date_query() -> str:
+    """SQL untuk mengetahui tanggal terakhir yang tersedia di Gold."""
+    return "SELECT MAX(event_date) AS latest_event_date FROM iceberg.gold.mart_hourly_mix"
+
+
+def normalize_filters(
+    start_date: str,
+    end_date: str,
+    *,
+    country: str = "de",
+    bzn: str = "DE-LU",
+) -> DashboardFilters:
+    """Validasi input pengguna dengan aturan yang sama seperti query Gold."""
+    safe_start, safe_end = validate_date_range(start_date, end_date)
+    safe_country = str(country).strip().lower()
+    safe_bzn = str(bzn).strip()
+
+    # render_query menolak identifier berbahaya dan tanggal di luar format.
+    render_query(
+        "hourly_generation_mix",
+        start_date=safe_start,
+        end_date=safe_end,
+        country=safe_country,
+        bzn=safe_bzn,
+    )
+    return DashboardFilters(
+        start=date.fromisoformat(safe_start),
+        end=date.fromisoformat(safe_end),
+        country=safe_country,
+        bzn=safe_bzn,
+    )
+
+
+def build_queries(filters: DashboardFilters) -> dict[str, str]:
+    """Bangun SQL untuk semua kartu dari satu set filter."""
+    queries: dict[str, str] = {}
+    for card, name in CARDS.items():
+        query = GOLD_QUERIES[name]
+        if query.uses_date_range:
+            queries[card] = render_query(
+                name,
+                start_date=filters.start.isoformat(),
+                end_date=filters.end.isoformat(),
+                country=filters.country,
+                bzn=filters.bzn,
+            )
+        else:
+            queries[card] = render_query(name)
+    return queries
+
+
+def _numeric(frame: pd.DataFrame | None, column: str) -> pd.Series:
+    if frame is None or frame.empty or column not in frame:
+        return pd.Series(dtype="float64")
+    return pd.to_numeric(frame[column], errors="coerce").dropna()
+
+
+def average_price(frame: pd.DataFrame | None) -> float | None:
+    """Rata-rata harga harian pada rentang yang dipilih."""
+    values = _numeric(frame, "avg_price_eur_mwh")
+    return float(values.mean()) if not values.empty else None
+
+
+def peak_load(frame: pd.DataFrame | None) -> float | None:
+    """Beban puncak tertinggi pada rentang yang dipilih."""
+    values = _numeric(frame, "peak_load_mw")
+    return float(values.max()) if not values.empty else None
+
+
+def average_renewable_share(frame: pd.DataFrame | None) -> float | None:
+    """Rata-rata porsi energi terbarukan terhadap beban."""
+    values = _numeric(frame, "renewable_share_of_load_pct")
+    return float(values.mean()) if not values.empty else None
+
+
+def mean_forecast_error(frame: pd.DataFrame | None) -> float | None:
+    """Rata-rata galat absolut prediksi beban dalam MW."""
+    values = _numeric(frame, "abs_error_mw")
+    return float(values.mean()) if not values.empty else None

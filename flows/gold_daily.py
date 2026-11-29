@@ -51,11 +51,12 @@ def batch_inference_task() -> dict[str, Any]:
     from pathlib import Path
 
     from eurogrid.bronze.warehouse import build_catalog
+    from eurogrid.config import load_settings
     from eurogrid.gold.warehouse import gold_namespace
     from eurogrid.ml.experiment import run_experiments
     from eurogrid.ml.inference import publish_predictions
 
-    artifact_dir = Path("data/models")
+    artifact_dir = Path(load_settings().data_dir) / "models"
     if not (artifact_dir / "latest_report.json").is_file():
         catalog = build_catalog()
         features_df = catalog.load_table(f"{gold_namespace()}.mart_forecast_features").scan().to_pandas()

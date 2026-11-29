@@ -31,12 +31,13 @@ Dokumen ini menjelaskan arsitektur target, keputusan teknis, dan batas resource.
 | Trino | `trinodb/trino` | 8081 | `trino-data` | 4 GB |
 | MLflow | `ghcr.io/mlflow/mlflow` | 5000 | `mlflow-data` | 1 GB |
 | FastAPI | image proyek | 8000 | tidak ada | 1 GB |
+| Dashboard Streamlit | image proyek | 8501 | tidak ada | 1 GB |
 | Metabase | `metabase/metabase` | 3000 | `metabase-data` | 2 GB |
 | Prometheus | `prom/prometheus` | 9090 | `prom-data` | 1 GB |
 | Grafana | `grafana/grafana` | 3001 | `grafana-data` | 512 MB |
 | Marquez | `marquezproject/marquez` | 5001, 3002 | `marquez-data` | 1 GB |
 
-Jumlah memori maksimal sekitar 23,5 GB. Angka ini adalah anggaran, bukan hasil pengukuran. Batas akan disesuaikan setelah benchmark.
+Jumlah memori maksimal sekitar 24,5 GB. Angka ini adalah anggaran, bukan hasil pengukuran. Batas akan disesuaikan setelah benchmark.
 
 Catatan implementasi per 2026-11-10: Postgres 16 sudah berjalan dan menjadi backend katalog Iceberg. Image katalog diturunkan dari `apache/iceberg-rest-fixture` dengan tambahan driver JDBC Postgres di `infra/iceberg/Dockerfile`, lalu dijalankan dengan `org.apache.iceberg.jdbc.JdbcCatalog`. Metadata katalog bertahan ketika container dibuat ulang. Server Prefect masih memakai SQLite pada volume `prefect-data`.
 
@@ -57,13 +58,17 @@ Setiap langkah adalah Prefect task dengan retry, timeout, dan log terstruktur. F
 ## 4. Alur stream
 
 ```
-Energy-Charts poller
-  -> Redpanda topic `eurogrid.events` (partisi per zona)
+ENTSO-E poller
+  -> Redpanda topic `entsoe.actual_load` (partisi per zona)
   -> Consumer Python
-       |-- dedup event_id
-       |-- watermark 15 menit
-       |-- tulis Bronze stream
+       |-- dedup event_id persisten (SQLite)
+       |-- watermark 15 menit, event terlambat ditandai
+       |-- tulis parquet Bronze stream
        `-- DLQ `eurogrid.events.dlq`
+  -> stream-publish (tiap jam)
+       |-- filter DE_LU dan dedup event_id
+       |-- bronze.entsoe_actual_load_stream (grain event)
+       `-> silver.entsoe_actual_load_stream -> gold.mart_forecast_features
 ```
 
 Semantik pengiriman at-least-once. Duplikat mungkin terjadi dan diselesaikan di consumer. Offset disimpan setelah batch ditulis, sehingga restart dapat mengulang batch terakhir tanpa kehilangan data.
@@ -161,6 +166,10 @@ Aturan operasional:
 | Alasan | Batch inference lebih mudah diuji dan tidak menambah beban serving |
 | Risiko | Data cuaca prakiraan berbeda dari data historis, perlu penanganan fitur |
 
+Catatan implementasi 29 November 2026: tiga endpoint baca sudah aktif
+(`/v1/mix/hourly`, `/v1/price/daily`, `/v1/predictions`) dan OpenAPI dihasilkan
+otomatis di `/openapi.json`. Audit log dan peran dijelaskan pada bagian 11.
+
 ## 10. ADR-05: Recovery dan backup
 
 | Aspek | Keputusan |
@@ -175,17 +184,29 @@ Aturan operasional:
 | Alasan | Satu mesin tidak dapat menjanjikan high availability, jadi fokus pada pemulihan yang terukur |
 | Risiko | Backup pada disk yang sama tidak melindungi dari kegagalan disk |
 
+Catatan implementasi 29 November 2026: restore destruktif penuh sudah diuji.
+RTO terukur 88 detik sampai Trino siap, RPO 0 pada snapshot tanpa penulisan baru.
+Backup mencakup Postgres (`iceberg`, `mlflow`, `metabase`), volume Garage,
+artefak MLflow, dan state Prefect. Redpanda, alert, dan monitoring belum termasuk.
+
 ## 11. Keamanan
 
 | Kontrol | Implementasi |
 | --- | --- |
 | Secret | `.env` di luar Git, izin file 600, rotasi token |
 | Akses object storage | Kredensial terpisah per peran, hanya bucket yang diperlukan |
-| Akses API | JWT, peran, rate limit, audit log |
+| Akses API | JWT HS256, peran `admin`/`operator`/`viewer`, audit log JSONL; rate limit belum dipakai |
 | Akses database | User terpisah untuk aplikasi dan admin |
 | Port | Hanya API, dashboard, dan Grafana yang diekspos ke host |
-| Audit | Log akses tulis dan tindakan admin |
+| Audit | Login berhasil, login gagal, akses admin, dan query gagal di `data/audit/api.jsonl` |
 | Data pribadi | Tidak ada data pribadi yang diproses |
+
+Catatan implementasi 29 November 2026: kata sandi disimpan sebagai PBKDF2-SHA256
+dengan salt acak di `EUROGRID_API_USERS`. Token berlaku 60 menit dan ditandatangani
+`API_JWT_SECRET`. Bila variabel akun kosong, API memakai akun demo dengan kata
+sandi sama dengan nama akun, dan itu hanya boleh dipakai di localhost. Endpoint
+baca memakai query Gold yang sama dengan dashboard, sehingga validasi tanggal dan
+identifier konsisten.
 
 ## 12. Observability
 
@@ -214,7 +235,7 @@ Tiga alert wajib:
 4. Inisialisasi layout Garage dan buat bucket.
 5. `podman-compose up -d iceberg-rest prefect-server`.
 6. Jalankan migrasi katalog dan buat tabel.
-7. `podman-compose up -d redpanda trino mlflow metabase api`.
+7. `podman-compose up -d redpanda trino mlflow metabase dashboard api`.
 8. `podman-compose up -d prometheus grafana marquez`.
 9. Jalankan `make test`.
 10. Jalankan flow pertama dan periksa dashboard.
@@ -245,6 +266,7 @@ Setiap langkah harus punya health check. Deploy dianggap berhasil bila semua ser
 |   |-- bronze/
 |   |-- silver/
 |   |-- gold/
+|   |-- dashboard/
 |   |-- sources/
 |   |-- serving/
 |   `-- stream/
@@ -259,5 +281,18 @@ Setiap langkah harus punya health check. Deploy dianggap berhasil bila semua ser
 | Katalog Iceberg memakai REST atau Nessie | Sebelum M1 | Ian |
 | ~~Redpanda atau Kafka KRaft~~ (diputuskan: Redpanda) | Selesai | El |
 | Marquez atau OpenMetadata | Sebelum M2 | Nad |
-| Metabase atau Superset | Sebelum M5 | El |
+| ~~Metabase atau Superset~~ (diputuskan: Streamlit, ADR-06) | Selesai | El |
 | Batas memori final per service | Setelah benchmark M1 | Ian |
+
+## 16. ADR-06: Dashboard analitik
+
+| Aspek | Keputusan |
+| --- | --- |
+| Alat | Streamlit dengan Plotly |
+| Pengganti | Metabase untuk F-13 |
+| Sumber data | Trino, katalog `iceberg`, schema `gold` |
+| Isi | Empat metrik bisnis, empat grafik, indikator freshness, filter tanggal, negara, dan zona |
+| Refresh | Otomatis 60 detik lewat `st.fragment(run_every=60)` |
+| Alasan | Metabase OSS membutuhkan driver Trino tambahan yang versinya harus cocok; Superset menambah tiga service baru. Streamlit tidak butuh driver, memakai ulang query Gold, dan logikanya dapat diuji tanpa antarmuka |
+| Konsekuensi | PRD yang menyebut Metabase dibaca bersama ADR ini. README dan laporan memakai Streamlit. Tidak ada autentikasi, jadi port hanya terikat ke 127.0.0.1 |
+| Risiko | Tampilan dan tata letak menjadi tanggung jawab tim, bukan bawaan alat BI |

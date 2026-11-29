@@ -32,6 +32,12 @@ services:
       API_BASE_URL: "http://garage:3903"
       S3_ENDPOINT_URL: "http://garage:3900"
       S3_REGION: "garage"
+    healthcheck:
+      test: ["CMD", "/bin/curl", "-f", "http://localhost:3909/"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   prefect-server:
     image: docker.io/prefecthq/prefect:3-python3.12
@@ -43,6 +49,7 @@ services:
     volumes:
       - prefect-data:/home/prefect/.prefect
     environment:
+      PREFECT_HOME: /home/prefect/.prefect
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
     healthcheck:
       test:
@@ -86,6 +93,16 @@ services:
       - ./flows:/app/flows:ro,Z
       - ./src:/app/src:ro,Z
       - ./prefect.yaml:/app/prefect.yaml:ro,Z
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://prefect-server:4200/api/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   iceberg-rest:
     build:
@@ -121,6 +138,12 @@ services:
       AWS_REGION: garage
       AWS_DEFAULT_REGION: garage
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8181/v1/config"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   postgres:
     image: docker.io/library/postgres:16
@@ -160,6 +183,16 @@ services:
     command: ["python", "-m", "eurogrid.streaming.producers.entsoe_producer"]
     volumes:
       - ./src:/app/src:ro,Z
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import pathlib; raise SystemExit(0 if b'eurogrid.streaming.producers' in pathlib.Path('/proc/1/cmdline').read_bytes() else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   streaming-consumer:
     build:
@@ -175,12 +208,25 @@ services:
     environment:
       REDPANDA_BROKERS: redpanda:9092
       REDPANDA_STREAM_TOPIC: entsoe.actual_load
+      REDPANDA_DLQ_TOPIC: eurogrid.events.dlq
       ENTSOE_BRONZE_PATH: /data/bronze/entsoe_actual_load
       ENTSOE_CHECKPOINT_PATH: /data/checkpoints/entsoe_actual_load
+      ENTSOE_WATERMARK_MINUTES: "15"
+      ENTSOE_DEDUP_RETENTION_HOURS: "168"
     command: ["python", "-m", "eurogrid.streaming.consumers.entsoe_consumer"]
     volumes:
       - ./data:/data:Z
       - ./src:/app/src:ro,Z
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import pathlib; raise SystemExit(0 if b'eurogrid.streaming.consumers' in pathlib.Path('/proc/1/cmdline').read_bytes() else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   redpanda:
     image: docker.io/redpandadata/redpanda:v26.2.7
@@ -212,6 +258,7 @@ services:
       start_period: 20s
 
   redpanda-topics:
+    # One-shot: membuat topic lalu keluar. Healthcheck tidak berlaku.
     image: docker.io/redpandadata/redpanda:v26.2.7
     container_name: eurogrid-redpanda-topics
     restart: "no"
@@ -329,6 +376,81 @@ services:
       retries: 20
       start_period: 60s
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: infra/dashboard/Dockerfile
+    image: eurogrid-dashboard:latest
+    pull_policy: build
+    container_name: eurogrid-dashboard
+    restart: unless-stopped
+    depends_on:
+      - trino
+    env_file:
+      - .env
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: "8081"
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: gold
+    ports:
+      - "127.0.0.1:8501:8501"
+    command:
+      - streamlit
+      - run
+      - src/eurogrid/dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/api/Dockerfile
+    image: eurogrid-api:latest
+    pull_policy: build
+    container_name: eurogrid-api
+    restart: unless-stopped
+    depends_on:
+      - trino
+    env_file:
+      - .env
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: "8081"
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: gold
+      EUROGRID_DATA_DIR: /data
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/data:Z
+    command:
+      - uvicorn
+      - eurogrid.api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   marquez-db:
     image: docker.io/library/postgres:16
     container_name: eurogrid-marquez-db
@@ -364,6 +486,12 @@ services:
       POSTGRES_USER: marquez
       POSTGRES_PASSWORD: marquez
       SEARCH_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/v1/namespaces"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   marquez-web:
     image: docker.io/marquezproject/marquez-web:0.51.1
@@ -377,6 +505,12 @@ services:
       MARQUEZ_HOST: marquez
       MARQUEZ_PORT: "5000"
       WEB_PORT: "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   metrics-exporter:
     build:
@@ -400,6 +534,16 @@ services:
       METRICS_INTERVAL_SECONDS: "60"
     ports:
       - "127.0.0.1:9101:9101"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:9101/metrics', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
 
   prometheus:
@@ -441,6 +585,12 @@ services:
     volumes:
       - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro,Z
       - alertmanager-data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   alert-sink:
     image: docker.io/library/python:3.12-slim
@@ -455,6 +605,16 @@ services:
     volumes:
       - ./infra/alerts/sink.py:/srv/sink.py:ro,Z
       - alerts-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8080/alerts', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   node-exporter:
     image: docker.io/prom/node-exporter:v1.8.2
@@ -467,6 +627,12 @@ services:
       - "127.0.0.1:9100:9100"
     volumes:
       - /:/host:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9100/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
 
   grafana:
