@@ -1,4 +1,4 @@
-n:me: eurogrid
+name: eurogrid
 prefect-version: "3"
 
 build: null
