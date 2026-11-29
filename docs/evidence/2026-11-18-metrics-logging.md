@@ -148,17 +148,47 @@ tabel terlalu ramai karena ikut menampilkan tabel bantuan (disaring dengan
 
 ### Aturan lag stream
 
-`EuroGridStreamLagHigh` ditambahkan memakai metrik publik Redpanda:
+`EuroGridStreamLagHigh` memakai metrik publik Redpanda:
 
 ```yaml
 expr: redpanda_kafka_consumer_group_lag_sum{redpanda_group!~"^_"} > 5000
 for: 15m
 ```
 
-Metrik hanya muncul bila `enable_consumer_group_metrics` memuat `consumer_lag`
-dan ada job scrape `redpanda` ke port 9644 dengan `metrics_path: /public_metrics`.
-Redpanda belum berjalan di stack ini, jadi aturan masih diam; ambang 5.000 pesan
-masih awal dan ditinjau setelah stream berjalan.
+Dua syarat supaya metrik ini ada, keduanya sudah dipasang:
+
+* `infra/prometheus/prometheus.yml` menjaring `redpanda:9644` dengan
+  `metrics_path: /public_metrics` (bukan `/metrics`, yang berisi metrik internal
+  berawalan `vectorized_`).
+* `redpanda-topics` menyetel properti klaster
+  `enable_consumer_group_metrics=["consumer_lag","group","partition"]` lewat
+  Admin API `PUT /v1/cluster_config`. Properti ini milik klaster, jadi tidak bisa
+  diberikan sebagai flag `redpanda start` (flag itu hanya untuk konfigurasi node).
+
+### Alert lag stream: firing lalu resolved
+
+Uji dilakukan dengan menghentikan konsumen `eurogrid-streaming-consumer`, lalu
+mengirim 6.000 event ke topik `entsoe.actual_load`. Lag terukur 6.000 pesan pada
+grup `eurogrid-bronze-writer`. Waktu UTC 2026-11-29:
+
+| Waktu | Kejadian | Sumber |
+| --- | --- | --- |
+| 15:39:59 | `EuroGridStreamLagHigh` pending (lag 6.000) | Prometheus |
+| 15:54:59 | alert firing | Prometheus |
+| 15:55:09 | notifikasi `firing` diterima | alert sink |
+| 15:56:0x | konsumen dinyalakan lagi, lag turun ke 0 | Redpanda |
+| 15:56:59 | alert selesai | Prometheus |
+| 15:57:09 | notifikasi `resolved` diterima | alert sink |
+
+Baris sink yang tersimpan:
+
+```json
+{"received_at": "2026-11-29T15:55:09.449Z", "status": "firing", "alertname": "EuroGridStreamLagHigh", "severity": "warning", "summary": "Lag stream eurogrid-bronze-writer di atas 5.000 pesan selama 15 menit", ...}
+{"received_at": "2026-11-29T15:57:09.437Z", "status": "resolved", "alertname": "EuroGridStreamLagHigh", "severity": "warning", ...}
+```
+
+Ambang 5.000 pesan masih awal; angka itu dipilih supaya lebih besar dari satu
+siklus flush konsumen dan ditinjau setelah volume stream nyata terkumpul.
 
 ### Alert job gagal: firing lalu resolved
 
@@ -190,9 +220,9 @@ Baris sink yang tersimpan:
 {"received_at": "2026-11-29T14:53:09.576Z", "status": "resolved", "alertname": "EuroGridFlowRunFailed", "summary": "Flow silver-daily gagal pada run terakhir", ...}
 ```
 
-Jadi dua tipe alert wajib F-15 sekarang punya bukti: `EuroGridExporterDown`
-(2026-11-18) dan `EuroGridFlowRunFailed` (2026-11-29). Alert lag stream belum
-bisa dibuktikan karena Redpanda belum jalan.
+Jadi tiga tipe alert wajib F-15 sekarang punya bukti: `EuroGridExporterDown`
+(2026-11-18), `EuroGridFlowRunFailed` (2026-11-29 pagi), dan
+`EuroGridStreamLagHigh` (2026-11-29 sore).
 
 ### Keadaan saat pemeriksaan
 

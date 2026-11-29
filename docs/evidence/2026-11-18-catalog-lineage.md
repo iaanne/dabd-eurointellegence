@@ -141,7 +141,7 @@ source.energy-charts-api.public_power
   -> dataset:gold.mart_hourly_mix
 ```
 
-Angka saat pemeriksaan:
+Angka saat pemeriksaan lineage (sebelum dua entri stream ditambahkan):
 
 ```text
 katalog: 12 dataset (4 Bronze, 4 Silver, 4 Gold)
@@ -169,22 +169,33 @@ hilang saat container dibuat ulang, walaupun prediksinya sudah masuk Iceberg.
 Tangkapan layar UI Marquez untuk lineage `gold.mart_hourly_mix` (depth 2):
 `docs/evidence/2026-11-29-lineage-gold.png`.
 
-## 10. Jalur stream belum masuk katalog
+## 10. Jalur stream dan tabelnya
 
-Consumer Redpanda di `src/eurogrid/streaming/consumers/entsoe_consumer.py`
-menulis Parquet ke `data/bronze/entsoe_actual_load`; ia tidak menulis tabel
-Iceberg, dan tidak ada tabel Silver dari jalur stream. Karena itu nama
-`bronze.entsoe_actual_load_stream` dan `silver.entsoe_actual_load_stream` tidak
-didaftarkan: katalog ini sengaja dicocokkan dengan tabel Iceberg yang benar-benar
-ada (`check_against_tables`), jadi menambah nama yang belum ada akan membuat
-pemeriksaan melaporkan "hilang di Iceberg".
+Consumer Redpanda menulis Parquet ke `data/bronze/entsoe_actual_load`. Perintah
+`eurogrid stream-publish` (`src/eurogrid/streaming/sink.py`) membaca Parquet itu
+dan menerbitkan dua tabel Iceberg, jadi katalog tidak hanya mencatat rencana:
 
-Untuk menutup celah ini salah satu dari dua hal harus terjadi:
+| Tabel | Isi | Kunci idempoten |
+| --- | --- | --- |
+| `bronze.entsoe_actual_load_stream` | event yang lolos validasi consumer (field wajib, negara, unit) | `event_id` |
+| `silver.entsoe_actual_load_stream` | event yang lolos aturan `entsoe_actual_load` (rentang nilai, unit, duplikat) | `series_id` + `timestamp_utc` |
 
-1. Consumer stream menulis ke Iceberg (keputusan El, bagian F-04/F-05), lalu dua
-   entri tadi ditambahkan; atau
-2. Katalog diberi kolom `storage` agar dataset Parquet bisa didaftarkan tanpa
-   dianggap tabel Iceberg.
+Hasil pemeriksaan setelah kedua tabel dibuat dan diisi dari 300 event stream:
 
-Catatan ini juga ditulis di kepala `docs/catalog/datasets.yaml`.
+```text
+bronze.entsoe_actual_load_stream: 300 baris
+silver.entsoe_actual_load_stream: 300 baris
+katalog: 14 dataset | iceberg: 22 tabel
+hilang di Iceberg: tidak ada
+tanpa metadata: tidak ada
+pemilik: El 2, Ian 4, Nad 4, Jim 4
+```
+
+Kolom `metadata` (map di Parquet) dipecah menjadi kolom `series_id` dan
+`bidding_zone` supaya tabel Iceberg tidak memakai tipe map. Perintahnya juga
+tersedia sebagai `make stream-publish`.
+
+Catatan lama bahwa tabel stream belum ada sudah tidak berlaku; catatan di kepala
+`docs/catalog/datasets.yaml` sekarang menjelaskan alur Parquet ke Iceberg.
+
 
