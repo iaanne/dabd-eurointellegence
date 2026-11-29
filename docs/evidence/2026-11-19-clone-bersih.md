@@ -75,3 +75,24 @@ Catatan lama bahwa Trino, Redpanda, MLflow, dan Metabase belum ada di
 `compose.yaml` sudah tidak berlaku: keempatnya ada sekarang, walaupun Trino,
 Redpanda, dan MLflow belum dijalankan saat pemeriksaan ini.
 
+## Pembaruan kedua 2026-11-29: setelah tabel stream
+
+Clone diulang setelah pekerjaan stream masuk (sink Iceberg, katalog 14 dataset,
+metrik publik Redpanda).
+
+```text
+commit: a49d9bb
+uv sync --extra dev
+112 passed in 28.43s
+```
+
+Kenaikannya dari 106: lima tes pemetaan sink stream di `tests/test_stream_sink.py`
+dan satu tes konfigurasi Redpanda di `tests/test_observability.py`.
+
+Soal angka 156 yang disebut dalam review: tidak ada perintah di repo ini yang
+menghasilkan 156. `pytest` mencacah 112 item pada commit ini, dan 106 pada commit
+sebelum pekerjaan stream. Angka 156 tidak ditulis di dokumen ini karena tidak ada
+hasil pemeriksaan yang mendukungnya; kalau angka itu berasal dari perintah atau
+cabang lain, perintahnya perlu disebutkan dulu supaya bisa diperiksa.
+
+
