@@ -145,8 +145,8 @@ Angka saat pemeriksaan:
 
 ```text
 katalog: 12 dataset (4 Bronze, 4 Silver, 4 Gold)
-iceberg: 19 tabel
-hilang di Iceberg: gold.ml_load_predictions
+iceberg: 20 tabel
+hilang di Iceberg: tidak ada
 tanpa metadata: tidak ada
 pemilik: Ian 4, Nad 4, Jim 4
 job Marquez: bronze.publish, silver.entsoe_actual_load,
@@ -155,11 +155,16 @@ job Marquez: bronze.publish, silver.entsoe_actual_load,
 dataset Marquez: 24 di namespace eurogrid
 ```
 
-`gold.ml_load_predictions` belum ada karena batch inference belum pernah jalan
-di worker: image worker yang sedang berjalan dibangun sebelum `scikit-learn`
-masuk ke dependensi, sehingga run Gold dengan `run_ml=true` gagal dengan
-`ModuleNotFoundError: No module named 'sklearn'`. Tabel itu muncul setelah image
-worker dibangun ulang dan prediksi diterbitkan.
+Percobaan pertama `gold-daily` dengan `run_ml=true` gagal:
+`ModuleNotFoundError: No module named 'sklearn'`, karena image worker yang sedang
+berjalan dibangun sebelum `scikit-learn` masuk ke dependensi. Setelah image
+worker dibangun ulang (`docker compose build prefect-worker`, lalu `up -d`),
+run yang sama selesai dan menerbitkan `gold.ml_load_predictions`, sehingga
+pemeriksaan katalog bersih.
+
+Catatan: artefak model ditulis ke `data/models` relatif terhadap direktori kerja
+di dalam container (`/app/data/models`), bukan ke volume `/data`. Artefak itu
+hilang saat container dibuat ulang, walaupun prediksinya sudah masuk Iceberg.
 
 Tangkapan layar UI Marquez untuk lineage `gold.mart_hourly_mix` (depth 2):
 `docs/evidence/2026-11-29-lineage-gold.png`.
