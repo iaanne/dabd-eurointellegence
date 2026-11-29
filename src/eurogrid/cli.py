@@ -84,6 +84,17 @@ def _sync_bronze(args: argparse.Namespace) -> dict[str, Any]:
     return upload_bronze()
 
 
+def _publish_stream(args: argparse.Namespace) -> dict[str, Any]:
+    try:
+        from .streaming.sink import publish_stream
+    except ImportError as exc:  # pragma: no cover - hanya saat extra belum dipasang
+        raise ValueError(
+            "PyIceberg belum terpasang. Jalankan `uv sync --extra iceberg`."
+        ) from exc
+
+    return publish_stream(path=args.path)
+
+
 def _publish_gold(args: argparse.Namespace) -> dict[str, Any]:
     try:
         from .gold.warehouse import publish_gold
@@ -286,6 +297,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Salin batch mentah ke bucket Bronze di Garage.",
     )
     sync.set_defaults(handler=_sync_bronze)
+
+    sp = sub.add_parser(
+        "stream-publish",
+        help="Terbitkan event stream Redpanda dari Parquet ke Iceberg.",
+    )
+    sp.add_argument(
+        "--path",
+        help="Folder Parquet hasil consumer (bawaan data/bronze/entsoe_actual_load).",
+    )
+    sp.set_defaults(handler=_publish_stream)
 
     list_parser = sub.add_parser(
         "list",
