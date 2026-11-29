@@ -108,10 +108,10 @@ keandalan pengukuran itu sendiri.
 diambil dari daftar metrik publik Redpanda (endpoint `/public_metrics`, awalan
 `redpanda_`), bukan tebakan. Metrik itu hanya muncul bila dua syarat terpenuhi:
 properti klaster `enable_consumer_group_metrics` memuat `consumer_lag`, dan ada job
-scrape `redpanda` dengan `metrics_path: /public_metrics` ke port 9644. Karena
-Redpanda belum ada di `compose.yaml` dan belum ada kelompok konsumen, alert ini
-diam: tanpa seri metrik, aturan tidak pernah bernilai benar. Ambang 5.000 pesan
-masih awal dan ditinjau setelah stream berjalan.
+scrape `redpanda` dengan `metrics_path: /public_metrics` ke port 9644. Keduanya
+sudah dipasang; uji lag nyata dan riwayat firing-resolved ada di bagian
+"Alert lag stream" di bawah. Ambang 5.000 pesan masih awal dan ditinjau setelah
+volume stream nyata terkumpul.
 
 `promtool check rules` menerima berkas aturan (6 rules) dan `amtool check-config`
 menerima konfigurasi Alertmanager.
