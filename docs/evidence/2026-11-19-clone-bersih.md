@@ -95,4 +95,28 @@ sebelum pekerjaan stream. Angka 156 tidak ditulis di dokumen ini karena tidak ad
 hasil pemeriksaan yang mendukungnya; kalau angka itu berasal dari perintah atau
 cabang lain, perintahnya perlu disebutkan dulu supaya bisa diperiksa.
 
+## Pembaruan ketiga 2026-11-30: rebase dan clone dari GitHub
+
+`nad` diperiksa lagi setelah PR #7 dibuka. Rebase di atas `origin/main` tidak
+mengubah commit karena branch sudah berada di atas `62fd74a`:
+
+```text
+git rebase origin/main
+Current branch nad is up to date.
+```
+
+Clone bersih diambil dari GitHub, bukan dari working tree, pada commit `003e8a8`:
+
+```text
+git clone --branch nad https://github.com/iaanne/dabd-eurointellegence.git
+cd clone-nad-2026-11-30
+uv sync --extra dev
+uv run pytest
+112 passed in 34.28s
+```
+
+`pytest` mencacah 112 fungsi tes pada commit ini. Angka 158 yang disebut dalam
+review tidak dapat direproduksi: gabungan nama tes dari kelima branch tetap 112,
+dan tidak ada perintah di repo ini yang menghasilkan 158.
+
 
