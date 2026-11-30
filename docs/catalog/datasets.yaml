@@ -8,6 +8,11 @@
 #   * `owner` wajib diisi (inisial anggota tim).
 #   * `retention_days` null berarti "selama proyek berjalan".
 #   * `refresh` memakai format Prefect cron + zona waktu.
+#
+# Catatan jalur stream: consumer Redpanda menulis Parquet di
+# `data/bronze/entsoe_actual_load`; perintah `eurogrid stream-publish`
+# menerbitkannya sebagai `bronze.entsoe_actual_load_stream` dan
+# `silver.entsoe_actual_load_stream`.
 
 version: 1
 
@@ -107,6 +112,35 @@ datasets:
     refresh: "dipicu bronze-daily setelah publish (tanpa cron)"
     license: CC BY 4.0 Open-Meteo.com
     quality_gate: ambang gagal 1% baris atau 1% interval hilang
+
+  - name: bronze.entsoe_actual_load_stream
+    layer: bronze
+    source: Redpanda topik entsoe.actual_load
+    owner: El
+    description: >-
+      Event beban aktual dari consumer stream, setelah validasi field wajib,
+      negara, dan unit. Hanya DE_LU yang diterbitkan oleh
+      `eurogrid stream-publish`.
+    grain: per event, interval 15 menit
+    business_key: [event_id]
+    retention_days: null
+    refresh: "tiap jam lewat stream-publish/hourly"
+    license: ENTSO-E Transparency Platform
+    columns: [event_id, source, dataset, country_code, event_time, ingestion_time, value, unit, series_id, bidding_zone]
+
+  - name: silver.entsoe_actual_load_stream
+    layer: silver
+    source: bronze.entsoe_actual_load_stream
+    owner: El
+    description: >-
+      Event stream yang lolos aturan kualitas `entsoe_actual_load` dan sudah
+      dipetakan ke kolom batch. Hanya DE_LU.
+    grain: 15 menit per seri stream
+    business_key: [bidding_zone, series_id, timestamp_utc]
+    retention_days: 365
+    refresh: "tiap jam lewat stream-publish/hourly"
+    license: ENTSO-E Transparency Platform
+    quality_gate: aturan entsoe_actual_load di src/eurogrid/silver/rules.py
 
   - name: gold.mart_hourly_mix
     layer: gold

@@ -1,4 +1,4 @@
-n:me: eurogrid
+name: eurogrid
 prefect-version: "3"
 
 build: null
@@ -51,4 +51,19 @@ deployments:
       run_ml: true
     work_pool:
       name: eurogrid-pool
+
+  - name: production
+    description: >-
+      Terbitkan event stream DE_LU dari parquet ke Bronze dan Silver, lalu picu
+      Gold tanpa training ulang. Berjalan tiap jam.
+    entrypoint: flows/stream_publish.py:stream_publish
+    tags:
+      - stream
+      - hourly
+    work_pool:
+      name: eurogrid-pool
+    schedules:
+      - cron: "0 * * * *"
+        timezone: UTC
+        active: true
 

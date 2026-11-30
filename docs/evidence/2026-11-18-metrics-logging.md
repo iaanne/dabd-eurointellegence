@@ -98,11 +98,22 @@ karena proyek belum punya email atau Slack.
 | `EuroGridNodeCpuHigh` | CPU host di atas 85% | 5 menit | warning | nad | webhook lokal |
 | `EuroGridNodeMemoryLow` | memori tersedia di bawah 10% | 5 menit | critical | nad | webhook lokal |
 | `EuroGridExporterDown` | `up{job="eurogrid"} == 0` | 2 menit | warning | nad | webhook lokal |
+| `EuroGridStreamLagHigh` | `redpanda_kafka_consumer_group_lag_sum` di atas 5.000 pesan | 15 menit | warning | nad | webhook lokal |
 
-Dua alert terakhir adalah tambahan: satu untuk resource kritis yang lebih spesifik
-(memori), satu untuk keandalan pengukuran itu sendiri.
+Dua alert resource (`EuroGridNodeMemoryLow` dan `EuroGridExporterDown`) adalah
+tambahan: satu untuk resource kritis yang lebih spesifik (memori), satu untuk
+keandalan pengukuran itu sendiri.
 
-`promtool check rules` menerima berkas aturan (5 rules) dan `amtool check-config`
+`EuroGridStreamLagHigh` melengkapi syarat F-15 "lag stream tinggi". Nama metrik
+diambil dari daftar metrik publik Redpanda (endpoint `/public_metrics`, awalan
+`redpanda_`), bukan tebakan. Metrik itu hanya muncul bila dua syarat terpenuhi:
+properti klaster `enable_consumer_group_metrics` memuat `consumer_lag`, dan ada job
+scrape `redpanda` dengan `metrics_path: /public_metrics` ke port 9644. Keduanya
+sudah dipasang; uji lag nyata dan riwayat firing-resolved ada di bagian
+"Alert lag stream" di bawah. Ambang 5.000 pesan masih awal dan ditinjau setelah
+volume stream nyata terkumpul.
+
+`promtool check rules` menerima berkas aturan (6 rules) dan `amtool check-config`
 menerima konfigurasi Alertmanager.
 
 ### Bukti alert menyala lalu pulih
@@ -132,3 +143,92 @@ CPU dan memori host bergerak. Dua panel sempat diperbaiki setelah terlihat di la
 panel error menampilkan "No data" (diganti dengan `... or vector(0)`) dan legenda
 tabel terlalu ramai karena ikut menampilkan tabel bantuan (disaring dengan
 `table!~".*_quality_report|.*_quarantine"`).
+
+## Pembaruan 2026-11-29: alert lag stream dan bukti alert job gagal
+
+### Aturan lag stream
+
+`EuroGridStreamLagHigh` memakai metrik publik Redpanda:
+
+```yaml
+expr: redpanda_kafka_consumer_group_lag_sum{redpanda_group!~"^_"} > 5000
+for: 15m
+```
+
+Dua syarat supaya metrik ini ada, keduanya sudah dipasang:
+
+* `infra/prometheus/prometheus.yml` menjaring `redpanda:9644` dengan
+  `metrics_path: /public_metrics` (bukan `/metrics`, yang berisi metrik internal
+  berawalan `vectorized_`).
+* `redpanda-topics` menyetel properti klaster
+  `enable_consumer_group_metrics=["consumer_lag","group","partition"]` lewat
+  Admin API `PUT /v1/cluster_config`. Properti ini milik klaster, jadi tidak bisa
+  diberikan sebagai flag `redpanda start` (flag itu hanya untuk konfigurasi node).
+
+### Alert lag stream: firing lalu resolved
+
+Uji dilakukan dengan menghentikan konsumen `eurogrid-streaming-consumer`, lalu
+mengirim 6.000 event ke topik `entsoe.actual_load`. Lag terukur 6.000 pesan pada
+grup `eurogrid-bronze-writer`. Waktu UTC 2026-11-29:
+
+| Waktu | Kejadian | Sumber |
+| --- | --- | --- |
+| 15:39:59 | `EuroGridStreamLagHigh` pending (lag 6.000) | Prometheus |
+| 15:54:59 | alert firing | Prometheus |
+| 15:55:09 | notifikasi `firing` diterima | alert sink |
+| 15:56:0x | konsumen dinyalakan lagi, lag turun ke 0 | Redpanda |
+| 15:56:59 | alert selesai | Prometheus |
+| 15:57:09 | notifikasi `resolved` diterima | alert sink |
+
+Baris sink yang tersimpan:
+
+```json
+{"received_at": "2026-11-29T15:55:09.449Z", "status": "firing", "alertname": "EuroGridStreamLagHigh", "severity": "warning", "summary": "Lag stream eurogrid-bronze-writer di atas 5.000 pesan selama 15 menit", ...}
+{"received_at": "2026-11-29T15:57:09.437Z", "status": "resolved", "alertname": "EuroGridStreamLagHigh", "severity": "warning", ...}
+```
+
+Ambang 5.000 pesan masih awal; angka itu dipilih supaya lebih besar dari satu
+siklus flush konsumen dan ditinjau setelah volume stream nyata terkumpul.
+
+### Alert job gagal: firing lalu resolved
+
+Kegagalan dibuat sengaja dengan menjalankan `silver-daily` memakai dataset yang
+tidak ada:
+
+```text
+parameters: {"datasets": ["energi"]}
+ValueError: Dataset Silver tidak dikenal: energi.
+```
+
+Urutan yang tercatat, waktu UTC 2026-11-29:
+
+| Waktu | Kejadian | Sumber |
+| --- | --- | --- |
+| 14:46:02 | run `silver-daily` masuk SCHEDULED | Prefect |
+| 14:48:32 | run FAILED (`ValueError` di atas) | Prefect |
+| 14:50:03 | `EuroGridFlowRunFailed` pending | Prometheus |
+| 14:51:03 | `EuroGridFlowRunFailed` firing | Prometheus |
+| 14:51:09 | notifikasi `firing` diterima | alert sink |
+| 14:51:55 | run `silver-daily` berikutnya COMPLETED | Prefect |
+| 14:53:07 | alert tidak lagi ada di Prometheus | Prometheus |
+| 14:53:09 | notifikasi `resolved` diterima | alert sink |
+
+Baris sink yang tersimpan:
+
+```json
+{"received_at": "2026-11-29T14:51:09.572Z", "status": "firing", "alertname": "EuroGridFlowRunFailed", "summary": "Flow silver-daily gagal pada run terakhir", ...}
+{"received_at": "2026-11-29T14:53:09.576Z", "status": "resolved", "alertname": "EuroGridFlowRunFailed", "summary": "Flow silver-daily gagal pada run terakhir", ...}
+```
+
+Jadi tiga tipe alert wajib F-15 sekarang punya bukti: `EuroGridExporterDown`
+(2026-11-18), `EuroGridFlowRunFailed` (2026-11-29 pagi), dan
+`EuroGridStreamLagHigh` (2026-11-29 sore).
+
+### Keadaan saat pemeriksaan
+
+`EuroGridFlowRunFailed` untuk `bronze-daily` sedang firing sejak 14:30 UTC karena
+sumber Energy-Charts tidak bisa dihubungi: `ConnectError: Connection refused`
+dari worker, dan `https://api.energy-charts.info` juga timeout dari host.
+Kegagalannya bukan di kode proyek; alert tetap firing sampai sumber pulih dan
+Bronze berhasil ditulis lagi.
+

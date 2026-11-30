@@ -84,6 +84,17 @@ def _sync_bronze(args: argparse.Namespace) -> dict[str, Any]:
     return upload_bronze()
 
 
+def _publish_stream(args: argparse.Namespace) -> dict[str, Any]:
+    try:
+        from .streaming.sink import publish_stream
+    except ImportError as exc:  # pragma: no cover - hanya saat extra belum dipasang
+        raise ValueError(
+            "PyIceberg belum terpasang. Jalankan `uv sync --extra iceberg`."
+        ) from exc
+
+    return publish_stream(path=args.path)
+
+
 def _publish_gold(args: argparse.Namespace) -> dict[str, Any]:
     try:
         from .gold.warehouse import publish_gold
@@ -134,6 +145,21 @@ def _gold_query(args: argparse.Namespace) -> int | None:
         bzn=args.bzn,
     )
     print(sql)
+    return None
+
+
+def _hash_password(args: argparse.Namespace) -> int | None:
+    import getpass
+
+    from .api.passwords import hash_password
+
+    password = args.password
+    if not password:
+        password = getpass.getpass("Kata sandi: ")
+        if password != getpass.getpass("Ulangi kata sandi: "):
+            print("Kata sandi tidak sama.", file=sys.stderr)
+            return 1
+    print(f"{args.username}:{hash_password(password)}:{args.role}")
     return None
 
 
@@ -287,6 +313,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sync.set_defaults(handler=_sync_bronze)
 
+    sp = sub.add_parser(
+        "stream-publish",
+        help="Terbitkan event stream Redpanda dari Parquet ke Iceberg.",
+    )
+    sp.add_argument(
+        "--path",
+        help="Folder Parquet hasil consumer (bawaan data/bronze/entsoe_actual_load).",
+    )
+    sp.set_defaults(handler=_publish_stream)
+
     list_parser = sub.add_parser(
         "list",
         help="Tampilkan semua batch Bronze yang tersimpan.",
@@ -349,6 +385,18 @@ def _build_parser() -> argparse.ArgumentParser:
     gq.add_argument("--country", default="de")
     gq.add_argument("--bzn", default="DE-LU")
     gq.set_defaults(handler=_gold_query)
+
+    hp = sub.add_parser(
+        "hash-password",
+        help="Buat entri EUROGRID_API_USERS dari satu kata sandi.",
+    )
+    hp.add_argument("--username", required=True)
+    hp.add_argument("--role", choices=("admin", "operator", "viewer"), default="viewer")
+    hp.add_argument(
+        "--password",
+        help="Kata sandi. Kosongkan agar diminta lewat prompt tanpa jejak shell.",
+    )
+    hp.set_defaults(handler=_hash_password)
 
     return parser
 

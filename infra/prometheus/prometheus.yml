@@ -31,7 +31,7 @@ scrape_configs:
       - targets: ["alertmanager:9093"]
 
   - job_name: redpanda
-    metrics_path: /metrics
+    metrics_path: /public_metrics
     static_configs:
       - targets: ["redpanda:9644"]
 

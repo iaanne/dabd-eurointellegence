@@ -12,6 +12,15 @@ def _deployments() -> list[dict]:
     return konfigurasi["deployments"]
 
 
+def test_prefect_yaml_punya_nama_proyek() -> None:
+    """Kunci tingkat atas harus ``name``; salah ketik membuat deploy gagal."""
+    isi = (ROOT / "prefect.yaml").read_text(encoding="utf-8")
+    konfigurasi = yaml.safe_load(isi)
+
+    assert konfigurasi["name"] == "eurogrid"
+    assert not [kunci for kunci in konfigurasi if ":" in str(kunci)]
+
+
 def _cari(entrypoint: str) -> dict:
     for deployment in _deployments():
         if deployment["entrypoint"] == entrypoint:

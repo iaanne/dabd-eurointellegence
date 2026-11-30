@@ -1,8 +1,8 @@
 START ?= $(shell date -d '7 days ago' +%F)
 END ?= $(shell date -d 'yesterday' +%F)
 
-.PHONY: setup test demo demo-power demo-price demo-weather demo-entsoe list show docs clean prefect-up prefect-down prefect-deploy prefect-run prefect-logs publish-iceberg sync-bronze redpanda-up redpanda-topics redpanda-list trino-up trino-query mlflow-up metabase-up monitoring-up monitoring-down backup restore-verify streaming-build streaming-up streaming-down streaming-logs
-.PHONY: setup test demo demo-power demo-price demo-weather demo-entsoe list show docs clean prefect-up prefect-down prefect-deploy prefect-run prefect-logs publish-iceberg sync-bronze redpanda-up redpanda-topics redpanda-list trino-up trino-query mlflow-up metabase-up monitoring-up monitoring-down backup restore-test
+.PHONY: setup test demo demo-power demo-price demo-weather demo-entsoe list show docs clean prefect-up prefect-down prefect-deploy prefect-run prefect-logs publish-iceberg sync-bronze redpanda-up redpanda-topics redpanda-list trino-up trino-query mlflow-up metabase-up monitoring-up monitoring-down backup restore-verify streaming-build streaming-up streaming-down streaming-logs stream-publish stream-publish-worker
+.PHONY: setup test demo demo-power demo-price demo-weather demo-entsoe list show docs clean prefect-up prefect-down prefect-deploy prefect-run prefect-logs publish-iceberg sync-bronze redpanda-up redpanda-topics redpanda-list trino-up trino-query mlflow-up metabase-up dashboard-build dashboard-up dashboard-local api-build api-up api-local monitoring-up monitoring-down backup restore-test streaming-build streaming-up streaming-down streaming-logs stream-publish stream-publish-worker
 
 setup:
 	uv sync --extra dev
@@ -77,6 +77,12 @@ streaming-down:
 
 streaming-logs:
 	podman logs -f eurogrid-streaming-producer eurogrid-streaming-consumer
+
+stream-publish:
+	uv run --extra iceberg eurogrid stream-publish
+
+stream-publish-worker:
+	podman exec eurogrid-prefect-worker eurogrid stream-publish --path /data/bronze/entsoe_actual_load
 redpanda-up:
 	podman-compose -p eurogrid up -d redpanda redpanda-topics
 
@@ -97,11 +103,29 @@ mlflow-up:
 metabase-up:
 	podman-compose -p eurogrid up -d metabase
 
+dashboard-build:
+	podman-compose -p eurogrid build dashboard
+
+dashboard-up:
+	podman-compose -p eurogrid up -d dashboard
+
+dashboard-local:
+	uv run --extra dashboard streamlit run src/eurogrid/dashboard/app.py
+
+api-build:
+	podman-compose -p eurogrid build api
+
+api-up:
+	podman-compose -p eurogrid up -d api
+
+api-local:
+	uv run --extra api uvicorn eurogrid.api.app:app --host 127.0.0.1 --port 8000
+
 monitoring-up:
-	podman-compose -p eurogrid up -d prometheus grafana
+	podman-compose -p eurogrid up -d metrics-exporter node-exporter prometheus alertmanager alert-sink grafana
 
 monitoring-down:
-	podman-compose -p eurogrid stop prometheus grafana
+	podman-compose -p eurogrid stop metrics-exporter node-exporter prometheus alertmanager alert-sink grafana
 backup:
 	scripts/backup.sh
 

@@ -43,3 +43,22 @@ def test_cli_energy_charts_menulis_bronze(tmp_path: Path, monkeypatch) -> None:
     )
     assert metadata["source"] == "energy_charts"
     assert metadata["partition"] == {"country": "de"}
+
+
+def test_cli_hash_password_menghasilkan_entri_env(capsys) -> None:
+    exit_code = main(
+        [
+            "hash-password",
+            "--username",
+            "nadia",
+            "--role",
+            "operator",
+            "--password",
+            "sandi-tes",
+        ]
+    )
+
+    printed = capsys.readouterr().out.strip()
+    assert exit_code == 0
+    assert printed.startswith("nadia:pbkdf2_sha256$")
+    assert printed.endswith(":operator")

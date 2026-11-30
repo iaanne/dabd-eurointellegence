@@ -163,6 +163,38 @@ def _read_silver_table(catalog, silver_ns: str, dataset: str) -> pd.DataFrame:
     return catalog.load_table(identifier).scan().to_pandas()
 
 
+def merge_actual_load(
+    batch: pd.DataFrame, stream: pd.DataFrame
+) -> pd.DataFrame:
+    """Gabungkan beban batch dan stream; nilai stream menang pada kunci sama."""
+    frames = [frame for frame in (batch, stream) if frame is not None and not frame.empty]
+    if not frames:
+        return pd.DataFrame()
+    combined = pd.concat(frames, ignore_index=True, sort=False)
+    if "timestamp_utc" in combined.columns:
+        combined["timestamp_utc"] = pd.to_datetime(combined["timestamp_utc"], utc=True)
+    if "country" in combined.columns:
+        combined = combined[
+            combined["country"].astype("string").str.lower() == "de"
+        ]
+    if "series_id" in combined.columns:
+        combined["series_id"] = (
+            combined["series_id"].fillna("1").replace("", "1").astype("string")
+        )
+    if combined.empty:
+        return combined
+    keys = [
+        key
+        for key in ("bidding_zone", "series_id", "timestamp_utc")
+        if key in combined.columns
+    ]
+    if keys:
+        combined = combined.drop_duplicates(subset=keys, keep="last")
+    if "timestamp_utc" in combined.columns:
+        combined = combined.sort_values("timestamp_utc", ignore_index=True)
+    return combined
+
+
 def publish_gold(
     *,
     start_date: str | None = None,
@@ -186,7 +218,10 @@ def publish_gold(
     public_power = _read_silver_table(catalog, silver_ns, "energy_charts_public_power")
     price = _read_silver_table(catalog, silver_ns, "energy_charts_price")
     weather = _read_silver_table(catalog, silver_ns, "open_meteo_weather_hourly")
-    actual_load = _read_silver_table(catalog, silver_ns, "entsoe_actual_load")
+    actual_load = merge_actual_load(
+        _read_silver_table(catalog, silver_ns, "entsoe_actual_load"),
+        _read_silver_table(catalog, silver_ns, "entsoe_actual_load_stream"),
+    )
 
     marts = {
         "mart_hourly_mix": build_mart_hourly_mix(public_power),
