@@ -20,9 +20,11 @@ mkdir -p "$DEST"
 echo "== backup ke $DEST"
 echo "-- waktu (UTC): $(date -u +%FT%TZ)"
 
-WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase)
+WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase eurogrid-streaming-producer eurogrid-streaming-consumer eurogrid-redpanda eurogrid-prometheus eurogrid-alertmanager eurogrid-alert-sink eurogrid-grafana eurogrid-marquez)
 echo "-- hentikan penulis: ${WRITERS[*]}"
-podman stop --time 30 "${WRITERS[@]}" >/dev/null
+for c in "${WRITERS[@]}"; do
+  podman stop --time 30 "$c" >/dev/null 2>&1 || true
+done
 podman stop --time 30 eurogrid-garage >/dev/null
 
 cleanup() {
@@ -33,7 +35,9 @@ cleanup() {
     sleep 2
     n=$((n + 1))
   done
-  podman start "${WRITERS[@]}" >/dev/null || true
+  for c in "${WRITERS[@]}"; do
+    podman start "$c" >/dev/null 2>&1 || true
+  done
 }
 trap cleanup EXIT
 
@@ -43,8 +47,13 @@ for db in iceberg mlflow metabase; do
   podman cp "eurogrid-postgres:/tmp/$db.dump" "$DEST/$db.dump"
   podman exec eurogrid-postgres rm -f "/tmp/$db.dump"
 done
+if podman inspect eurogrid-marquez-db >/dev/null 2>&1; then
+  podman exec eurogrid-marquez-db pg_dump -U marquez --format=custom -f "/tmp/marquez.dump" marquez
+  podman cp "eurogrid-marquez-db:/tmp/marquez.dump" "$DEST/marquez.dump"
+  podman exec eurogrid-marquez-db rm -f "/tmp/marquez.dump"
+fi
 
-echo "-- tar volume garage-meta, garage-data, mlflow-data"
+echo "-- tar volume garage-meta, garage-data, mlflow-data, prefect-data, redpanda-data, monitoring"
 podman run --rm \
   -v "${PREFIX}_garage-meta":/src/garage-meta:ro,Z \
   -v "${PREFIX}_garage-data":/src/garage-data:ro,Z \
@@ -61,6 +70,29 @@ podman run --rm \
   -v "$DEST:/out:Z" \
   docker.io/library/postgres:16 \
   tar -C /src -cf /out/prefect.tar prefect-data
+if podman volume exists "${PREFIX}_redpanda-data" >/dev/null 2>&1; then
+  podman run --rm \
+    -v "${PREFIX}_redpanda-data":/src/redpanda-data:ro,Z \
+    -v "$DEST:/out:Z" \
+    docker.io/library/postgres:16 \
+    tar -C /src -cf /out/redpanda.tar redpanda-data
+fi
+if podman volume exists "${PREFIX}_prometheus-data" >/dev/null 2>&1 && podman volume exists "${PREFIX}_grafana-data" >/dev/null 2>&1; then
+  podman run --rm \
+    -v "${PREFIX}_prometheus-data":/src/prometheus-data:ro,Z \
+    -v "${PREFIX}_grafana-data":/src/grafana-data:ro,Z \
+    -v "$DEST:/out:Z" \
+    docker.io/library/postgres:16 \
+    tar -C /src -cf /out/monitoring.tar prometheus-data grafana-data
+fi
+if podman volume exists "${PREFIX}_alertmanager-data" >/dev/null 2>&1 && podman volume exists "${PREFIX}_alerts-data" >/dev/null 2>&1; then
+  podman run --rm \
+    -v "${PREFIX}_alertmanager-data":/src/alertmanager-data:ro,Z \
+    -v "${PREFIX}_alerts-data":/src/alerts-data:ro,Z \
+    -v "$DEST:/out:Z" \
+    docker.io/library/postgres:16 \
+    tar -C /src -cf /out/alerts.tar alertmanager-data alerts-data
+fi
 
 echo "-- checksum"
 ( cd "$DEST" && md5sum ./*.dump ./*.tar > manifest.md5 )

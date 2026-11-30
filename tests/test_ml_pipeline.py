@@ -8,7 +8,14 @@ import pandas as pd
 import pytest
 
 from eurogrid.ml.experiment import run_experiments, time_based_split
-from eurogrid.ml.inference import run_batch_inference
+from eurogrid.ml.inference import load_latest_model, run_batch_inference
+
+
+@pytest.fixture(autouse=True)
+def isolate_ml_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GARAGE_S3_ACCESS_KEY", "")
+    monkeypatch.setenv("GARAGE_S3_SECRET_KEY", "")
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "")
 
 
 def _sample_features(n: int = 60) -> pd.DataFrame:
@@ -86,3 +93,19 @@ def test_batch_inference_tandai_payload_rusak(tmp_path: Path) -> None:
     assert preds["error_status"].iloc[2].startswith("MALFORMED_INPUT:")
     assert pd.isna(preds["predicted_load_mw"].iloc[2])
     assert preds["model_version"].nunique() == 1
+
+
+def test_load_latest_model_verifikasi_checksum(tmp_path: Path) -> None:
+    df = _sample_features(60)
+    models_dir = tmp_path / "models"
+    report = run_experiments(df, artifact_dir=models_dir, seed=42)
+
+    model, version = load_latest_model(models_dir)
+    assert version == report.best_model_version
+    assert model is not None
+
+    # Rusak isi model.pkl untuk memastikan checksum menolak file yang berubah.
+    model_file = models_dir / version / "model.pkl"
+    model_file.write_bytes(b"corrupted-pickle-bytes")
+    with pytest.raises(ValueError, match="Checksum model"):
+        load_latest_model(models_dir)

@@ -8,11 +8,15 @@ memakai JWT HS256, peran admin/operator/viewer, dan aksi sensitif dicatat ke
 from __future__ import annotations
 
 import logging
+import os
+import time
+from collections import defaultdict, deque
 from typing import Annotated
 
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -43,6 +47,43 @@ app = FastAPI(
 )
 
 bearer = HTTPBearer(auto_error=False)
+
+_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_RATE_LIMIT_BUCKETS: defaultdict[str, deque[float]] = defaultdict(deque)
+
+
+def rate_limit_per_minute() -> int:
+    """Batas request per menit per IP (0 = nonaktif)."""
+    raw = os.getenv("API_RATE_LIMIT_PER_MINUTE", "60").strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 60
+
+
+def reset_rate_limiter() -> None:
+    """Kosongkan state rate limiter (berguna untuk pengujian)."""
+    _RATE_LIMIT_BUCKETS.clear()
+
+
+@app.middleware("http")
+async def enforce_rate_limit(request: Request, call_next):
+    """Batasi jumlah permintaan per IP menggunakan sliding window 60 detik."""
+    limit = rate_limit_per_minute()
+    if limit > 0 and request.url.path != "/health":
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        bucket = _RATE_LIMIT_BUCKETS[client_ip]
+        while bucket and (now - bucket[0]) >= _RATE_LIMIT_WINDOW_SECONDS:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={"detail": "Terlalu banyak permintaan. Coba lagi nanti."},
+                headers={"Retry-After": "60"},
+            )
+        bucket.append(now)
+    return await call_next(request)
 
 
 class TokenRequest(BaseModel):

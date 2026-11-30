@@ -6,12 +6,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from eurogrid.api.app import app
+from eurogrid.api.app import app, reset_rate_limiter
+from eurogrid.api.audit import record
 from eurogrid.api.auth import hash_password
 
 
 @pytest.fixture(autouse=True)
 def api_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    reset_rate_limiter()
     viewer = hash_password("sandi-viewer", iterations=1_000)
     admin = hash_password("sandi-admin", iterations=1_000)
     monkeypatch.setenv("API_JWT_SECRET", "rahasia-tes-yang-cukup-panjang-untuk-hs256-32byte")
@@ -202,3 +204,32 @@ def test_openapi_tersedia(client: TestClient) -> None:
     paths = response.json()["paths"]
     assert "/v1/price/daily" in paths
     assert "/v1/admin/audit" in paths
+
+
+def test_rate_limiting_429(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("API_RATE_LIMIT_PER_MINUTE", "2")
+    reset_rate_limiter()
+
+    assert client.get("/v1/roles").status_code == 200
+    assert client.get("/v1/roles").status_code == 200
+    limited = client.get("/v1/roles")
+    assert limited.status_code == 429
+    assert "Terlalu banyak" in limited.json()["detail"]
+    # /health tetap bebas dari rate limit agar healthcheck container aman.
+    assert client.get("/health").status_code == 200
+
+
+def test_audit_log_rotasi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("API_AUDIT_MAX_BYTES", "100")
+    monkeypatch.setenv("API_AUDIT_BACKUPS", "3")
+
+    for i in range(5):
+        record("test_rotasi", seq=i, detail="x" * 60)
+
+    audit_dir = tmp_path / "audit"
+    assert (audit_dir / "api.jsonl").is_file()
+    assert (audit_dir / "api.jsonl.1").is_file()

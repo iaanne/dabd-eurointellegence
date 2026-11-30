@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pickle
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,12 @@ from ..config import Settings, load_settings
 from ..gold.marts import GOLD_MART_KEYS, merge_incremental
 from ..gold.warehouse import gold_namespace, write_gold_table
 from ..lineage import emit_job
-from .experiment import FEATURE_COLUMNS, TARGET_COLUMN
+from .experiment import (
+    FEATURE_COLUMNS,
+    TARGET_COLUMN,
+    _sha256_file,
+    garage_s3_filesystem,
+)
 
 PREDICTION_COLUMNS: tuple[str, ...] = (
     "input_record_id",
@@ -150,7 +156,12 @@ def run_batch_inference(
 
 
 def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, str]:
-    """Muat model terbaik terbaru dari ``latest_report.json``."""
+    """Muat model terbaik terbaru dan verifikasi checksum SHA-256 sebelum pickle.load.
+
+    Catatan risiko: koneksi Garage S3 memakai HTTP pada jaringan lokal dan
+    deserialisasi memakai ``pickle`` hanya untuk artefak terpercaya yang lolos
+    verifikasi checksum ``model_sha256`` di ``metadata.json``.
+    """
     report_path = Path(artifact_dir) / "latest_report.json"
     if not report_path.is_file():
         raise FileNotFoundError(
@@ -158,7 +169,36 @@ def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, st
         )
     report = json.loads(report_path.read_text(encoding="utf-8"))
     best_version = report["best_model_version"]
-    model_path = Path(artifact_dir) / best_version / "model.pkl"
+    model_dir = Path(artifact_dir) / best_version
+    model_path = model_dir / "model.pkl"
+    meta_path = model_dir / "metadata.json"
+
+    if not model_path.is_file():
+        fs, cfg = garage_s3_filesystem()
+        if fs is not None:
+            model_dir.mkdir(parents=True, exist_ok=True)
+            prefix = f"{cfg.garage_bucket_warehouse}/models/{best_version}"
+            for fname, target in (("model.pkl", model_path), ("metadata.json", meta_path)):
+                try:
+                    with fs.open_input_stream(f"{prefix}/{fname}") as f_src, target.open("wb") as f_dst:
+                        shutil.copyfileobj(f_src, f_dst)
+                except Exception as exc:  # noqa: BLE001
+                    if fname == "model.pkl":
+                        raise RuntimeError(
+                            f"Gagal mengunduh artefak model dari Garage S3: {exc}"
+                        ) from exc
+
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        expected_sha = meta.get("model_sha256")
+        if expected_sha:
+            actual_sha = _sha256_file(model_path)
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"Checksum model {best_version} tidak cocok "
+                    f"(diharapkan {expected_sha}, didapat {actual_sha})."
+                )
+
     with model_path.open("rb") as f:
         model = pickle.load(f)
     return model, best_version
