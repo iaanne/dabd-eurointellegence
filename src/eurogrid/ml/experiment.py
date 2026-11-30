@@ -6,11 +6,14 @@ import hashlib
 import json
 import os
 import pickle
+import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
+import shutil
+from ..config import Settings, load_settings
 
 import numpy as np
 import pandas as pd
@@ -20,6 +23,8 @@ from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+
+from ..config import Settings, load_settings
 
 DEFAULT_SEED = 42
 TARGET_COLUMN = "target_load_mw"
@@ -49,6 +54,7 @@ class ExperimentRun:
     dataset_version: str
     code_version: str
     mlflow_run_id: str | None = None
+    artifact_uri: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -229,6 +235,63 @@ def _log_to_mlflow(
         return None
 
 
+def _upload_artifacts_to_garage(
+    model_dir: Path,
+    model_version: str,
+    settings: Settings | None = None,
+) -> str | None:
+    """Unggah artefak model ke Garage S3 bila kredensial tersedia."""
+    cfg = settings or load_settings()
+    if not cfg.garage_s3_access_key or not cfg.garage_s3_secret_key:
+        return None
+
+    import pyarrow.fs as pafs
+
+    fs = pafs.S3FileSystem(
+        access_key=cfg.garage_s3_access_key,
+        secret_key=cfg.garage_s3_secret_key,
+        endpoint_override=cfg.garage_s3_endpoint,
+        region=cfg.garage_s3_region,
+        scheme="http",
+    )
+    prefix = f"{cfg.garage_bucket_warehouse}/models/{model_version}"
+    for filename in ("model.pkl", "metadata.json"):
+        src = model_dir / filename
+        if src.is_file():
+            with src.open("rb") as f_src, fs.open_output_stream(f"{prefix}/{filename}") as f_dst:
+                shutil.copyfileobj(f_src, f_dst)
+    return f"s3://{prefix}/model.pkl"
+
+def _upload_artifacts_to_garage(
+    model_dir: Path,
+    model_version: str,
+    settings: Settings | None = None,
+) -> str | None:
+    """Unggah artefak model ke Garage S3 bila kredensial tersedia."""
+    cfg = settings or load_settings()
+    if not cfg.garage_s3_access_key or not cfg.garage_s3_secret_key:
+        return None
+
+    import pyarrow.fs as pafs
+
+    fs = pafs.S3FileSystem(
+        access_key=cfg.garage_s3_access_key,
+        secret_key=cfg.garage_s3_secret_key,
+        endpoint_override=cfg.garage_s3_endpoint,
+        region=cfg.garage_s3_region,
+        scheme="http",
+    )
+    prefix = f"{cfg.garage_bucket_warehouse}/models/{model_version}"
+    for filename in ("model.pkl", "metadata.json"):
+        src = model_dir / filename
+        if src.is_file():
+            with src.open("rb") as f_src, fs.open_output_stream(
+                f"{prefix}/{filename}"
+            ) as f_dst:
+                shutil.copyfileobj(f_src, f_dst)
+    return f"s3://{prefix}/model.pkl"
+
+
 def run_experiments(
     features_df: pd.DataFrame,
     *,
@@ -304,23 +367,32 @@ def run_experiments(
         with model_path.open("wb") as f:
             pickle.dump(pipeline, f)
 
+        meta = {
+            "model_name": model_name,
+            "model_version": model_version,
+            "params": params,
+            "metrics": metrics,
+            "dataset_version": dataset_version,
+            "code_version": code_version,
+            "features": list(FEATURE_COLUMNS),
+            "target": TARGET_COLUMN,
+        }
         meta_path = model_dir / "metadata.json"
-        meta_path.write_text(
-            json.dumps(
-                {
-                    "model_name": model_name,
-                    "model_version": model_version,
-                    "params": params,
-                    "metrics": metrics,
-                    "dataset_version": dataset_version,
-                    "code_version": code_version,
-                    "features": list(FEATURE_COLUMNS),
-                    "target": TARGET_COLUMN,
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+        s3_uri = _upload_artifacts_to_garage(model_dir, model_version)
+        if s3_uri:
+            meta["artifact_uri"] = s3_uri
+            meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            _upload_artifacts_to_garage(model_dir, model_version)
+
+        tags = {
+            "dataset_version": dataset_version,
+            "code_version": code_version,
+            "model_version": model_version,
+        }
+        if s3_uri:
+            tags["artifact_uri"] = s3_uri
 
         mlflow_run_id = None
         if tracking_uri:
@@ -330,11 +402,7 @@ def run_experiments(
                 run_name=model_version,
                 params=params,
                 metrics=metrics,
-                tags={
-                    "dataset_version": dataset_version,
-                    "code_version": code_version,
-                    "model_version": model_version,
-                },
+                tags=tags,
             )
 
         runs.append(
@@ -347,6 +415,7 @@ def run_experiments(
                 dataset_version=dataset_version,
                 code_version=code_version,
                 mlflow_run_id=mlflow_run_id,
+                artifact_uri=s3_uri,
             )
         )
 

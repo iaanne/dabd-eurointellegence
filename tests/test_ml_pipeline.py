@@ -11,6 +11,13 @@ from eurogrid.ml.experiment import run_experiments, time_based_split
 from eurogrid.ml.inference import run_batch_inference
 
 
+@pytest.fixture(autouse=True)
+def isolate_ml_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GARAGE_S3_ACCESS_KEY", "")
+    monkeypatch.setenv("GARAGE_S3_SECRET_KEY", "")
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "")
+
+
 def _sample_features(n: int = 60) -> pd.DataFrame:
     hours = pd.date_range("2026-10-01T00:00:00Z", periods=n, freq="1h")
     rng = np.random.default_rng(42)

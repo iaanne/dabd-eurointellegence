@@ -172,6 +172,19 @@ if [ "$FORCE" = "--force" ]; then
     podman exec eurogrid-postgres rm -f "/tmp/$db.dump"
   done
 
+  if [ -f "$SRC/marquez.dump" ] && podman inspect eurogrid-marquez-db >/dev/null 2>&1; then
+    podman start eurogrid-marquez-db >/dev/null
+    for _ in $(seq 1 30); do
+      podman exec eurogrid-marquez-db pg_isready -U marquez >/dev/null 2>&1 && break
+      sleep 2
+    done
+    podman exec eurogrid-marquez-db dropdb -U marquez --if-exists marquez
+    podman exec eurogrid-marquez-db createdb -U marquez marquez
+    podman cp "$SRC/marquez.dump" "eurogrid-marquez-db:/tmp/marquez.dump"
+    podman exec eurogrid-marquez-db pg_restore -U marquez -d marquez --no-owner "/tmp/marquez.dump"
+    podman exec eurogrid-marquez-db rm -f "/tmp/marquez.dump"
+  fi
+
   for volume in \
     "${PREFIX}_garage-data" "${PREFIX}_garage-meta" \
     "${PREFIX}_mlflow-data" "${PREFIX}_prefect-data"; do
@@ -184,12 +197,27 @@ if [ "$FORCE" = "--force" ]; then
     tar -C /dst -xf /src/mlflow.tar
   podman run --rm -v "${PREFIX}_prefect-data":/dst/prefect-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
     tar -C /dst -xf /src/prefect.tar
+  if [ -f "$SRC/redpanda.tar" ]; then
+    podman volume exists "${PREFIX}_redpanda-data" >/dev/null 2>&1 || podman volume create "${PREFIX}_redpanda-data" >/dev/null
+    empty_volume "${PREFIX}_redpanda-data"
+    podman run --rm -v "${PREFIX}_redpanda-data":/dst/redpanda-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
+      tar -C /dst -xf /src/redpanda.tar
+  fi
+  if [ -f "$SRC/monitoring.tar" ]; then
+    for mv in "${PREFIX}_prom-data" "${PREFIX}_grafana-data"; do
+      podman volume exists "$mv" >/dev/null 2>&1 || podman volume create "$mv" >/dev/null
+      empty_volume "$mv"
+    done
+    podman run --rm -v "${PREFIX}_prom-data":/dst/prom-data:Z -v "${PREFIX}_grafana-data":/dst/grafana-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
+      tar -C /dst -xf /src/monitoring.tar
+  fi
 
   podman start eurogrid-postgres eurogrid-garage >/dev/null
   wait_garage || { echo "GAGAL: Garage tidak sehat setelah restore"; exit 1; }
   for container in \
     eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase \
     eurogrid-prefect-server eurogrid-prefect-worker \
+    eurogrid-redpanda eurogrid-prometheus eurogrid-grafana eurogrid-marquez \
     eurogrid-dashboard eurogrid-api; do
     if podman inspect "$container" >/dev/null 2>&1; then
       podman start "$container" >/dev/null 2>&1 || true

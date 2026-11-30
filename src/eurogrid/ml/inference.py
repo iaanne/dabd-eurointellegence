@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pickle
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -150,7 +151,7 @@ def run_batch_inference(
 
 
 def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, str]:
-    """Muat model terbaik terbaru dari ``latest_report.json``."""
+    """Muat model terbaik terbaru dari ``latest_report.json`` (atau unduh dari Garage)."""
     report_path = Path(artifact_dir) / "latest_report.json"
     if not report_path.is_file():
         raise FileNotFoundError(
@@ -159,6 +160,24 @@ def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, st
     report = json.loads(report_path.read_text(encoding="utf-8"))
     best_version = report["best_model_version"]
     model_path = Path(artifact_dir) / best_version / "model.pkl"
+
+    if not model_path.is_file():
+        cfg = load_settings()
+        if cfg.garage_s3_access_key and cfg.garage_s3_secret_key:
+            import pyarrow.fs as pafs
+
+            fs = pafs.S3FileSystem(
+                access_key=cfg.garage_s3_access_key,
+                secret_key=cfg.garage_s3_secret_key,
+                endpoint_override=cfg.garage_s3_endpoint,
+                region=cfg.garage_s3_region,
+                scheme="http",
+            )
+            key = f"{cfg.garage_bucket_warehouse}/models/{best_version}/model.pkl"
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            with fs.open_input_stream(key) as f_src, model_path.open("wb") as f_dst:
+                shutil.copyfileobj(f_src, f_dst)
+
     with model_path.open("rb") as f:
         model = pickle.load(f)
     return model, best_version
