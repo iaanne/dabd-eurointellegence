@@ -20,7 +20,7 @@ mkdir -p "$DEST"
 echo "== backup ke $DEST"
 echo "-- waktu (UTC): $(date -u +%FT%TZ)"
 
-WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase eurogrid-streaming-producer eurogrid-streaming-consumer eurogrid-redpanda eurogrid-prometheus eurogrid-grafana eurogrid-marquez)
+WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase eurogrid-streaming-producer eurogrid-streaming-consumer eurogrid-redpanda eurogrid-prometheus eurogrid-alertmanager eurogrid-alert-sink eurogrid-grafana eurogrid-marquez)
 echo "-- hentikan penulis: ${WRITERS[*]}"
 for c in "${WRITERS[@]}"; do
   podman stop --time 30 "$c" >/dev/null 2>&1 || true
@@ -77,13 +77,21 @@ if podman volume exists "${PREFIX}_redpanda-data" >/dev/null 2>&1; then
     docker.io/library/postgres:16 \
     tar -C /src -cf /out/redpanda.tar redpanda-data
 fi
-if podman volume exists "${PREFIX}_prom-data" >/dev/null 2>&1 && podman volume exists "${PREFIX}_grafana-data" >/dev/null 2>&1; then
+if podman volume exists "${PREFIX}_prometheus-data" >/dev/null 2>&1 && podman volume exists "${PREFIX}_grafana-data" >/dev/null 2>&1; then
   podman run --rm \
-    -v "${PREFIX}_prom-data":/src/prom-data:ro,Z \
+    -v "${PREFIX}_prometheus-data":/src/prometheus-data:ro,Z \
     -v "${PREFIX}_grafana-data":/src/grafana-data:ro,Z \
     -v "$DEST:/out:Z" \
     docker.io/library/postgres:16 \
-    tar -C /src -cf /out/monitoring.tar prom-data grafana-data
+    tar -C /src -cf /out/monitoring.tar prometheus-data grafana-data
+fi
+if podman volume exists "${PREFIX}_alertmanager-data" >/dev/null 2>&1 && podman volume exists "${PREFIX}_alerts-data" >/dev/null 2>&1; then
+  podman run --rm \
+    -v "${PREFIX}_alertmanager-data":/src/alertmanager-data:ro,Z \
+    -v "${PREFIX}_alerts-data":/src/alerts-data:ro,Z \
+    -v "$DEST:/out:Z" \
+    docker.io/library/postgres:16 \
+    tar -C /src -cf /out/alerts.tar alertmanager-data alerts-data
 fi
 
 echo "-- checksum"

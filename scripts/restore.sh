@@ -204,12 +204,20 @@ if [ "$FORCE" = "--force" ]; then
       tar -C /dst -xf /src/redpanda.tar
   fi
   if [ -f "$SRC/monitoring.tar" ]; then
-    for mv in "${PREFIX}_prom-data" "${PREFIX}_grafana-data"; do
+    for mv in "${PREFIX}_prometheus-data" "${PREFIX}_grafana-data"; do
       podman volume exists "$mv" >/dev/null 2>&1 || podman volume create "$mv" >/dev/null
       empty_volume "$mv"
     done
-    podman run --rm -v "${PREFIX}_prom-data":/dst/prom-data:Z -v "${PREFIX}_grafana-data":/dst/grafana-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
+    podman run --rm -v "${PREFIX}_prometheus-data":/dst/prometheus-data:Z -v "${PREFIX}_grafana-data":/dst/grafana-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
       tar -C /dst -xf /src/monitoring.tar
+  fi
+  if [ -f "$SRC/alerts.tar" ]; then
+    for av in "${PREFIX}_alertmanager-data" "${PREFIX}_alerts-data"; do
+      podman volume exists "$av" >/dev/null 2>&1 || podman volume create "$av" >/dev/null
+      empty_volume "$av"
+    done
+    podman run --rm -v "${PREFIX}_alertmanager-data":/dst/alertmanager-data:Z -v "${PREFIX}_alerts-data":/dst/alerts-data:Z -v "$SRC:/src:ro,Z" docker.io/library/postgres:16 \
+      tar -C /dst -xf /src/alerts.tar
   fi
 
   podman start eurogrid-postgres eurogrid-garage >/dev/null
@@ -217,7 +225,7 @@ if [ "$FORCE" = "--force" ]; then
   for container in \
     eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase \
     eurogrid-prefect-server eurogrid-prefect-worker \
-    eurogrid-redpanda eurogrid-prometheus eurogrid-grafana eurogrid-marquez \
+    eurogrid-redpanda eurogrid-prometheus eurogrid-alertmanager eurogrid-alert-sink eurogrid-grafana eurogrid-marquez \
     eurogrid-dashboard eurogrid-api; do
     if podman inspect "$container" >/dev/null 2>&1; then
       podman start "$container" >/dev/null 2>&1 || true

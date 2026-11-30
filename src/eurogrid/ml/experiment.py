@@ -262,15 +262,20 @@ def _upload_artifacts_to_garage(
                 shutil.copyfileobj(f_src, f_dst)
     return f"s3://{prefix}/model.pkl"
 
-def _upload_artifacts_to_garage(
-    model_dir: Path,
-    model_version: str,
-    settings: Settings | None = None,
-) -> str | None:
-    """Unggah artefak model ke Garage S3 bila kredensial tersedia."""
+def _sha256_file(path: Path) -> str:
+    """Hitung checksum SHA-256 berkas model untuk verifikasi integritas sebelum pickle.load."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def garage_s3_filesystem(settings: Settings | None = None):
+    """Buat klien S3 Garage untuk artefak ML (HTTP hanya untuk jaringan lokal)."""
     cfg = settings or load_settings()
     if not cfg.garage_s3_access_key or not cfg.garage_s3_secret_key:
-        return None
+        return None, cfg
 
     import pyarrow.fs as pafs
 
@@ -281,14 +286,31 @@ def _upload_artifacts_to_garage(
         region=cfg.garage_s3_region,
         scheme="http",
     )
+    return fs, cfg
+
+
+def _upload_artifacts_to_garage(
+    model_dir: Path,
+    model_version: str,
+    settings: Settings | None = None,
+) -> str | None:
+    """Unggah artefak model ke Garage S3 sekali saja; kegagalan dicatat tanpa mematikan training."""
+    fs, cfg = garage_s3_filesystem(settings)
+    if fs is None:
+        return None
+
     prefix = f"{cfg.garage_bucket_warehouse}/models/{model_version}"
-    for filename in ("model.pkl", "metadata.json"):
-        src = model_dir / filename
-        if src.is_file():
-            with src.open("rb") as f_src, fs.open_output_stream(
-                f"{prefix}/{filename}"
-            ) as f_dst:
-                shutil.copyfileobj(f_src, f_dst)
+    try:
+        for filename in ("model.pkl", "metadata.json"):
+            src = model_dir / filename
+            if src.is_file():
+                with src.open("rb") as f_src, fs.open_output_stream(
+                    f"{prefix}/{filename}"
+                ) as f_dst:
+                    shutil.copyfileobj(f_src, f_dst)
+    except Exception as exc:  # noqa: BLE001 - kegagalan S3 tidak membatalkan training lokal
+        print(f"Peringatan: unggah artefak {model_version} ke Garage gagal: {exc}")
+        return None
     return f"s3://{prefix}/model.pkl"
 
 
@@ -366,25 +388,32 @@ def run_experiments(
         model_path = model_dir / "model.pkl"
         with model_path.open("wb") as f:
             pickle.dump(pipeline, f)
+        model_sha256 = _sha256_file(model_path)
 
-        meta = {
+        cfg = load_settings()
+        planned_s3_uri = (
+            f"s3://{cfg.garage_bucket_warehouse}/models/{model_version}/model.pkl"
+            if cfg.garage_s3_access_key and cfg.garage_s3_secret_key
+            else None
+        )
+        meta: dict[str, Any] = {
             "model_name": model_name,
             "model_version": model_version,
             "params": params,
             "metrics": metrics,
             "dataset_version": dataset_version,
             "code_version": code_version,
+            "model_sha256": model_sha256,
             "features": list(FEATURE_COLUMNS),
             "target": TARGET_COLUMN,
         }
+        if planned_s3_uri:
+            meta["artifact_uri"] = planned_s3_uri
+
         meta_path = model_dir / "metadata.json"
         meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        s3_uri = _upload_artifacts_to_garage(model_dir, model_version)
-        if s3_uri:
-            meta["artifact_uri"] = s3_uri
-            meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-            _upload_artifacts_to_garage(model_dir, model_version)
+        s3_uri = _upload_artifacts_to_garage(model_dir, model_version, settings=cfg)
 
         tags = {
             "dataset_version": dataset_version,
