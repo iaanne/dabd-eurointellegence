@@ -198,6 +198,16 @@ def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, st
                     f"Checksum model {best_version} tidak cocok "
                     f"(diharapkan {expected_sha}, didapat {actual_sha})."
                 )
+        else:
+            print(
+                f"Peringatan: metadata {best_version} tidak memuat model_sha256. "
+                "Verifikasi checksum dilewati, latih ulang model untuk mengaktifkannya."
+            )
+    else:
+        print(
+            f"Peringatan: metadata {best_version} tidak ditemukan. "
+            "Verifikasi checksum sebelum pickle.load dilewati."
+        )
 
     with model_path.open("rb") as f:
         model = pickle.load(f)

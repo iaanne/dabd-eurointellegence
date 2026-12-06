@@ -12,8 +12,6 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
-import shutil
-from ..config import Settings, load_settings
 
 import numpy as np
 import pandas as pd
@@ -235,33 +233,6 @@ def _log_to_mlflow(
         return None
 
 
-def _upload_artifacts_to_garage(
-    model_dir: Path,
-    model_version: str,
-    settings: Settings | None = None,
-) -> str | None:
-    """Unggah artefak model ke Garage S3 bila kredensial tersedia."""
-    cfg = settings or load_settings()
-    if not cfg.garage_s3_access_key or not cfg.garage_s3_secret_key:
-        return None
-
-    import pyarrow.fs as pafs
-
-    fs = pafs.S3FileSystem(
-        access_key=cfg.garage_s3_access_key,
-        secret_key=cfg.garage_s3_secret_key,
-        endpoint_override=cfg.garage_s3_endpoint,
-        region=cfg.garage_s3_region,
-        scheme="http",
-    )
-    prefix = f"{cfg.garage_bucket_warehouse}/models/{model_version}"
-    for filename in ("model.pkl", "metadata.json"):
-        src = model_dir / filename
-        if src.is_file():
-            with src.open("rb") as f_src, fs.open_output_stream(f"{prefix}/{filename}") as f_dst:
-                shutil.copyfileobj(f_src, f_dst)
-    return f"s3://{prefix}/model.pkl"
-
 def _sha256_file(path: Path) -> str:
     """Hitung checksum SHA-256 berkas model untuk verifikasi integritas sebelum pickle.load."""
     digest = hashlib.sha256()
@@ -272,7 +243,11 @@ def _sha256_file(path: Path) -> str:
 
 
 def garage_s3_filesystem(settings: Settings | None = None):
-    """Buat klien S3 Garage untuk artefak ML (HTTP hanya untuk jaringan lokal)."""
+    """Buat klien S3 Garage untuk artefak ML.
+
+    Skema koneksi diambil dari ``GARAGE_S3_SCHEME`` (bawaan ``http``). Di luar
+    jaringan lokal, isi ``https`` supaya kredensial S3 tidak dikirim polos.
+    """
     cfg = settings or load_settings()
     if not cfg.garage_s3_access_key or not cfg.garage_s3_secret_key:
         return None, cfg
@@ -284,7 +259,7 @@ def garage_s3_filesystem(settings: Settings | None = None):
         secret_key=cfg.garage_s3_secret_key,
         endpoint_override=cfg.garage_s3_endpoint,
         region=cfg.garage_s3_region,
-        scheme="http",
+        scheme=cfg.garage_s3_scheme,
     )
     return fs, cfg
 

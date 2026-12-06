@@ -22,6 +22,7 @@ class Settings:
     iceberg_namespace: str
     garage_s3_endpoint: str
     garage_s3_region: str
+    garage_s3_scheme: str
     garage_s3_access_key: str | None
     garage_s3_secret_key: str | None
     garage_bucket_bronze: str
@@ -66,6 +67,7 @@ def load_settings() -> Settings:
             "GARAGE_S3_ENDPOINT", "http://localhost:3900"
         ).rstrip("/"),
         garage_s3_region=os.getenv("GARAGE_S3_REGION", "garage"),
+        garage_s3_scheme=os.getenv("GARAGE_S3_SCHEME", "http"),
         garage_s3_access_key=_optional(os.getenv("GARAGE_S3_ACCESS_KEY")),
         garage_s3_secret_key=_optional(os.getenv("GARAGE_S3_SECRET_KEY")),
         garage_bucket_bronze=os.getenv(

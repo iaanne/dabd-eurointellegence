@@ -19,15 +19,20 @@ from dotenv import load_dotenv
 from eurogrid.dashboard.queries import (
     BIDDING_ZONES,
     COUNTRIES,
+    TIMEZONES,
     DashboardFilters,
     average_price,
     average_renewable_share,
     build_queries,
+    country_label,
     default_filters,
     latest_event_date_query,
     mean_forecast_error,
     normalize_filters,
     peak_load,
+    timezone_label,
+    timezone_short,
+    zone_label,
 )
 
 load_dotenv()
@@ -71,7 +76,6 @@ def run_query(sql: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns)
 
 
-@st.cache_data(ttl=300, show_spinner=False)
 def latest_gold_date() -> date | None:
     """Tanggal data terakhir di Gold, atau None bila Trino tidak dapat dibaca."""
     try:
@@ -105,10 +109,39 @@ def _has(frame: pd.DataFrame | None, *columns: str) -> bool:
     )
 
 
-def mix_figure(frame: pd.DataFrame):
+def _display_frame(frame: pd.DataFrame, timezone_name: str, columns: tuple[str, ...]) -> pd.DataFrame:
+    """Ubah kolom waktu dari UTC ke zona tampilan tanpa offset di label."""
+    data = frame.copy()
+    for column in columns:
+        if column in data.columns:
+            data[column] = (
+                pd.to_datetime(data[column], utc=True)
+                .dt.tz_convert(timezone_name)
+                .dt.tz_localize(None)
+            )
+    return data
+
+
+def _time_axis(fig, timezone_name: str, *, hourly: bool) -> None:
+    if hourly:
+        fig.update_xaxes(
+            tickformat="%d %b %H:%M",
+            nticks=12,
+            tickangle=-35,
+            title_text=f"Waktu ({timezone_short(timezone_name)})",
+        )
+    else:
+        fig.update_xaxes(tickformat="%d %b", title_text="Tanggal")
+
+
+def mix_figure(frame: pd.DataFrame, timezone_name: str):
     if not _has(frame, "hour_utc", "avg_mw", "energy_group"):
         return None
-    data = frame[frame["energy_group"] != "load"].dropna(subset=["hour_utc", "avg_mw"])
+    data = _display_frame(
+        frame[frame["energy_group"] != "load"].dropna(subset=["hour_utc", "avg_mw"]),
+        timezone_name,
+        ("hour_utc",),
+    )
     if data.empty:
         return None
     data = (
@@ -116,47 +149,55 @@ def mix_figure(frame: pd.DataFrame):
         .sum()
         .sort_values("hour_utc")
     )
-    return px.bar(
+    fig = px.bar(
         data,
         x="hour_utc",
         y="avg_mw",
         color="energy_group",
         barmode="stack",
         labels={
-            "hour_utc": "Jam (UTC)",
+            "hour_utc": f"Jam ({timezone_short(timezone_name)})",
             "avg_mw": "Daya (MW)",
             "energy_group": "Kelompok",
         },
         title="Bauran pembangkitan per jam",
     )
+    _time_axis(fig, timezone_name, hourly=True)
+    return fig
 
 
-def renewable_figure(frame: pd.DataFrame):
+def renewable_figure(frame: pd.DataFrame, timezone_name: str):
     if not _has(frame, "hour_utc", "renewable_share_of_load_pct"):
         return None
-    data = frame.dropna(subset=["hour_utc", "renewable_share_of_load_pct"])
+    data = _display_frame(
+        frame.dropna(subset=["hour_utc", "renewable_share_of_load_pct"]),
+        timezone_name,
+        ("hour_utc",),
+    )
     if data.empty:
         return None
-    return px.line(
+    fig = px.line(
         data.sort_values("hour_utc"),
         x="hour_utc",
         y="renewable_share_of_load_pct",
         markers=True,
         labels={
-            "hour_utc": "Jam (UTC)",
+            "hour_utc": f"Jam ({timezone_short(timezone_name)})",
             "renewable_share_of_load_pct": "Porsi terhadap beban (%)",
         },
         title="Porsi energi terbarukan",
     )
+    _time_axis(fig, timezone_name, hourly=True)
+    return fig
 
 
-def price_figure(frame: pd.DataFrame):
+def price_figure(frame: pd.DataFrame, timezone_name: str):
     if not _has(frame, "event_date", "avg_price_eur_mwh"):
         return None
     data = frame.dropna(subset=["event_date", "avg_price_eur_mwh"])
     if data.empty:
         return None
-    return px.line(
+    fig = px.line(
         data.sort_values("event_date"),
         x="event_date",
         y="avg_price_eur_mwh",
@@ -167,14 +208,20 @@ def price_figure(frame: pd.DataFrame):
         },
         title="Harga day-ahead harian",
     )
+    _time_axis(fig, timezone_name, hourly=False)
+    return fig
 
 
-def reconciliation_figure(frame: pd.DataFrame):
+def reconciliation_figure(frame: pd.DataFrame, timezone_name: str):
     if not _has(
         frame, "timestamp_utc", "energy_charts_load_mw", "entsoe_load_mw"
     ):
         return None
-    data = frame.dropna(subset=["timestamp_utc"])
+    data = _display_frame(
+        frame.dropna(subset=["timestamp_utc"]),
+        timezone_name,
+        ("timestamp_utc",),
+    )
     if data.empty:
         return None
     tidy = data.melt(
@@ -188,26 +235,32 @@ def reconciliation_figure(frame: pd.DataFrame):
     tidy["seri"] = tidy["seri"].map(
         {"energy_charts_load_mw": "Energy-Charts", "entsoe_load_mw": "ENTSO-E"}
     )
-    return px.line(
+    fig = px.line(
         tidy.sort_values("timestamp_utc"),
         x="timestamp_utc",
         y="beban_mw",
         color="seri",
         labels={
-            "timestamp_utc": "Waktu (UTC)",
+            "timestamp_utc": f"Waktu ({timezone_short(timezone_name)})",
             "beban_mw": "Beban (MW)",
             "seri": "Sumber",
         },
         title="Rekonsiliasi beban",
     )
+    _time_axis(fig, timezone_name, hourly=True)
+    return fig
 
 
-def forecast_figure(frame: pd.DataFrame):
+def forecast_figure(frame: pd.DataFrame, timezone_name: str):
     if not _has(
         frame, "timestamp_utc", "predicted_load_mw", "actual_load_mw"
     ):
         return None
-    data = frame.dropna(subset=["timestamp_utc", "predicted_load_mw", "actual_load_mw"])
+    data = _display_frame(
+        frame.dropna(subset=["timestamp_utc", "predicted_load_mw", "actual_load_mw"]),
+        timezone_name,
+        ("timestamp_utc",),
+    )
     if data.empty:
         return None
     tidy = data.melt(
@@ -219,14 +272,16 @@ def forecast_figure(frame: pd.DataFrame):
     tidy["seri"] = tidy["seri"].map(
         {"predicted_load_mw": "prediksi", "actual_load_mw": "aktual"}
     )
-    return px.line(
+    fig = px.line(
         tidy.sort_values("timestamp_utc"),
         x="timestamp_utc",
         y="beban_mw",
         color="seri",
-        labels={"timestamp_utc": "Waktu (UTC)", "beban_mw": "Beban (MW)", "seri": "Seri"},
+        labels={"timestamp_utc": f"Waktu ({timezone_short(timezone_name)})", "beban_mw": "Beban (MW)", "seri": "Seri"},
         title="Prediksi versus beban aktual",
     )
+    _time_axis(fig, timezone_name, hourly=True)
+    return fig
 
 
 def _metric(value: float | None, unit: str) -> str:
@@ -236,15 +291,16 @@ def _metric(value: float | None, unit: str) -> str:
 
 
 @st.fragment(run_every=REFRESH_SECONDS)
-def render_dashboard(filters: DashboardFilters) -> None:
+def render_dashboard(filters: DashboardFilters, display_timezone: str) -> None:
     frames, errors = load_frames(build_queries(filters))
 
     st.caption(
-        "Rentang {} sampai {} · negara {} · zona {} · data ditarik {} UTC".format(
+        "Rentang {} sampai {} · negara {} · zona {} · waktu grafik {} · data ditarik {} UTC".format(
             filters.start.isoformat(),
             filters.end.isoformat(),
-            filters.country,
-            filters.bzn,
+            country_label(filters.country),
+            zone_label(filters.bzn),
+            timezone_label(display_timezone),
             datetime.now(timezone.utc).strftime("%H:%M:%S"),
         )
     )
@@ -266,30 +322,30 @@ def render_dashboard(filters: DashboardFilters) -> None:
 
     left, right = st.columns(2)
     with left:
-        figure = mix_figure(frames.get("generation_mix", pd.DataFrame()))
+        figure = mix_figure(frames.get("generation_mix", pd.DataFrame()), display_timezone)
         if figure is None:
             st.info("Belum ada data bauran pembangkitan pada rentang ini.")
         else:
             st.plotly_chart(figure)
-        figure = price_figure(frames.get("price", pd.DataFrame()))
+        figure = price_figure(frames.get("price", pd.DataFrame()), display_timezone)
         if figure is None:
             st.info("Belum ada data harga pada rentang ini.")
         else:
             st.plotly_chart(figure)
     with right:
-        figure = renewable_figure(frames.get("renewable_share", pd.DataFrame()))
+        figure = renewable_figure(frames.get("renewable_share", pd.DataFrame()), display_timezone)
         if figure is None:
             st.info("Belum ada data porsi terbarukan pada rentang ini.")
         else:
             st.plotly_chart(figure)
-        figure = forecast_figure(frames.get("forecast", pd.DataFrame()))
+        figure = forecast_figure(frames.get("forecast", pd.DataFrame()), display_timezone)
         if figure is None:
             st.info("Belum ada prediksi pada rentang ini. Jalankan `make predict-ml`.")
         else:
             st.plotly_chart(figure)
 
     st.subheader("Rekonsiliasi beban")
-    figure = reconciliation_figure(frames.get("reconciliation", pd.DataFrame()))
+    figure = reconciliation_figure(frames.get("reconciliation", pd.DataFrame()), display_timezone)
     if figure is None:
         st.info("Belum ada irisan data batch dan stream pada rentang ini.")
     else:
@@ -330,8 +386,28 @@ def main() -> None:
         "Rentang tanggal",
         value=(default.start, default.end),
     )
-    country = st.sidebar.selectbox("Negara", COUNTRIES)
-    bzn = st.sidebar.selectbox("Zona harga", BIDDING_ZONES)
+    country = st.sidebar.selectbox(
+        "Negara",
+        COUNTRIES,
+        format_func=country_label,
+        help="Data Gold saat ini hanya tersedia untuk Jerman.",
+    )
+    bzn = st.sidebar.selectbox(
+        "Zona harga",
+        BIDDING_ZONES,
+        format_func=zone_label,
+        help="Zona perdagangan listrik. Data saat ini hanya tersedia untuk DE-LU.",
+    )
+    display_timezone = st.sidebar.selectbox(
+        "Zona waktu grafik",
+        TIMEZONES,
+        index=2,
+        format_func=timezone_label,
+        help="Filter tanggal tetap memakai tanggal UTC. Pilihan ini hanya mengubah label waktu di grafik.",
+    )
+    st.sidebar.caption(
+        "Dashboard saat ini hanya memuat data Jerman dan zona DE-LU."
+    )
 
     if not isinstance(date_range, tuple) or len(date_range) != 2:
         st.sidebar.warning("Pilih tanggal mulai dan tanggal akhir.")
@@ -348,7 +424,7 @@ def main() -> None:
         st.sidebar.error(str(exc))
         return
 
-    render_dashboard(filters)
+    render_dashboard(filters, display_timezone)
 
 
 main()

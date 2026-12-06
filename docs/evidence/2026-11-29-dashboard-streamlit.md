@@ -125,9 +125,12 @@ keadaan kosong.
 
 - Dashboard hanya membaca tabel Gold. Kalau Gold kosong, halaman menampilkan
   peringatan dan mengarahkan ke `make publish-gold`.
-- Data Gold saat ini hanya berisi negara `de` dan zona `DE-LU`. Pilihan `nl`,
-  `gb`, `NL`, dan `GB` akan menampilkan keadaan kosong sampai Silver dan Gold
-  memuat negara tersebut.
+- Data Gold saat ini hanya berisi negara `de` dan zona `DE-LU`. Pemilih negara
+  dan zona harga hanya menawarkan Jerman dan DE-LU, supaya tidak ada pilihan
+  yang menghasilkan halaman kosong. Penambahan `nl` dan `gb` menunggu Silver
+  dan Gold memuat negara tersebut.
+- Kartu galat prediksi dan grafik prediksi memakai satu versi model saja, yaitu
+  versi dengan `predicted_at` terbaru, supaya dua versi tidak tercampur.
 - Tidak ada autentikasi. Port hanya terikat ke `127.0.0.1` dan tidak dibuka ke
   jaringan.
 - Metabase masih ada di stack, tetapi tidak dipakai untuk F-13. Keputusan dan
