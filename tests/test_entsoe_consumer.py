@@ -135,6 +135,12 @@ def test_flush_and_commit_menulis_lalu_commit(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(
         "eurogrid.streaming.consumers.entsoe_consumer.BRONZE_PATH", tmp_path
     )
+    # Retensi dedup diperbesar agar event uji bertanggal tetap tidak ikut terhapus
+    # oleh prune. Tanpa ini, tes gagal begitu tanggal nyata melewati event_time.
+    monkeypatch.setattr(
+        "eurogrid.streaming.consumers.entsoe_consumer.DEDUP_RETENTION",
+        timedelta(days=3650),
+    )
     consumer = MagicMock()
     state = EventState(tmp_path / "state.sqlite")
 

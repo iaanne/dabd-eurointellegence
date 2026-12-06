@@ -326,6 +326,11 @@ Tiga baris pertama:
 
 Perbandingan prediksi model ML vs beban aktual.
 
+Sejak 7 Desember 2026, query ini hanya memakai versi model dengan
+`predicted_at` terbaru, supaya galat dan grafik tidak mencampur dua versi.
+Keluaran di bawah adalah hasil eksekusi 30 November 2026, sebelum perubahan itu,
+ketika tabel masih memuat dua versi model.
+
 Jumlah baris: **215**
 
 Kolom: `timestamp_utc`, `country`, `model_version`, `predicted_load_mw`, `actual_load_mw`, `abs_error_mw`, `error_status`, `predicted_at`
