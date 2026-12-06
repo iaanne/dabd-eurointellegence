@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
@@ -20,6 +22,104 @@ import build_deck as bd  # noqa: E402
 
 OUT = ROOT / "docs" / "ppt-progress.pptx"
 DASHBOARD = ROOT / "docs" / "evidence" / "images" / "2026-11-29-dashboard-reconciliation-chart.png"
+
+
+def _style_chart(chart, *, legend: bool, font_size: int = 9) -> None:
+    chart.font.name = bd.FONT
+    chart.font.size = Pt(font_size)
+    chart.has_title = False
+    chart.has_legend = legend
+    if legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(8)
+    chart.value_axis.has_major_gridlines = False
+    chart.value_axis.tick_labels.font.size = Pt(7)
+    chart.category_axis.tick_labels.font.size = Pt(8)
+
+
+def add_column_chart(
+    slide,
+    x,
+    y,
+    w,
+    h,
+    categories,
+    series,
+    colors,
+    *,
+    number_format: str = "#,##0",
+    log_scale: bool = False,
+    legend: bool | None = None,
+    horizontal: bool = False,
+    font_size: int = 9,
+):
+    data = CategoryChartData()
+    data.categories = categories
+    for name, values in series.items():
+        data.add_series(name, values)
+
+    chart_type = (
+        XL_CHART_TYPE.BAR_CLUSTERED if horizontal else XL_CHART_TYPE.COLUMN_CLUSTERED
+    )
+    chart = slide.shapes.add_chart(chart_type, x, y, w, h, data).chart
+    _style_chart(
+        chart,
+        legend=len(series) > 1 if legend is None else legend,
+        font_size=font_size,
+    )
+
+    plot = chart.plots[0]
+    plot.gap_width = 55
+    plot.overlap = -8
+    plot.has_data_labels = True
+    labels = plot.data_labels
+    labels.font.size = Pt(8)
+    labels.font.name = bd.FONT
+    labels.number_format = number_format
+    labels.number_format_is_linked = False
+    labels.position = XL_LABEL_POSITION.OUTSIDE_END
+
+    for index, series_obj in enumerate(plot.series):
+        series_obj.format.fill.solid()
+        series_obj.format.fill.fore_color.rgb = colors[index % len(colors)]
+        series_obj.format.line.fill.background()
+
+    if log_scale:
+        chart.value_axis.scaling.log_base = 10
+    return chart
+
+
+def add_line_chart(slide, x, y, w, h, categories, values, color, *, number_format: str = "#,##0"):
+    data = CategoryChartData()
+    data.categories = categories
+    data.add_series("Lag", values)
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.LINE_MARKERS, x, y, w, h, data
+    ).chart
+    _style_chart(chart, legend=False, font_size=9)
+    chart.value_axis.has_major_gridlines = True
+    chart.value_axis.major_gridlines.format.line.color.rgb = bd.GRAY_SOFT
+    plot = chart.plots[0]
+    series = plot.series[0]
+    series.format.line.color.rgb = color
+    series.format.line.width = Pt(2.25)
+    series.smooth = False
+    series.marker_size = 6
+    plot.has_data_labels = True
+    plot.data_labels.font.size = Pt(8)
+    plot.data_labels.number_format = number_format
+    plot.data_labels.number_format_is_linked = False
+    plot.data_labels.position = XL_LABEL_POSITION.ABOVE
+    return chart
+
+
+def add_progress_bar(slide, x, y, w, h, ratio: float, label: str, *, fill=bd.ACCENT):
+    bd.add_card(slide, x, y, w, h, bd.GRAY_SOFT)
+    inner = bd.add_card(slide, x, y, Inches(w.inches * max(0.02, min(1.0, ratio))), h, fill)
+    bd.add_text(slide, x + Inches(0.15), y + Inches(0.08), Inches(2.0), h - Inches(0.1),
+                label, 11, True, bd.WHITE if ratio > 0.3 else bd.INK)
+    return inner
 
 
 def title_slide(prs: Presentation) -> None:
@@ -71,6 +171,8 @@ def status_slide(prs: Presentation, number: int) -> None:
         bd.add_text(slide, x + Inches(0.18), Inches(3.9), Inches(2.5), Inches(0.45), role, 10.5, True, bd.ACCENT)
         bd.add_text(slide, x + Inches(0.18), Inches(4.45), Inches(2.5), Inches(1.1), detail, 9.5, False, bd.MUTED, line_spacing=1.3)
         x += Inches(2.98)
+    add_progress_bar(slide, Inches(0.75), Inches(5.98), Inches(11.8), Inches(0.28), 1.0,
+                     "18 dari 18 requirement selesai")
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Empat pemilik bidang. Semua requirement selesai dan setiap klaim punya bukti di docs/evidence.")
 
@@ -118,42 +220,31 @@ def bronze_silver_slide(prs: Presentation, number: int) -> None:
     slide = bd.new_slide(prs)
     bd.add_eyebrow(slide, "LAKEHOUSE")
     bd.add_title(slide, "Bronze dan Silver")
-    bd.add_table(
-        slide, Inches(0.75), Inches(1.75), Inches(5.6),
-        [2.6, 1.1, 1.4],
-        [
-            ["Bronze", "Baris", "Status"],
-            ["public_power", "54.432", "OK"],
-            ["price", "2.592", "OK"],
-            ["weather_hourly", "2.592", "OK"],
-            ["actual_load", "2.496", "OK"],
-            ["actual_load_stream", "707", "OK"],
-        ],
-        font_size=11, row_height=0.42,
+    bd.add_text(slide, Inches(0.75), Inches(1.48), Inches(7.4), Inches(0.3),
+                "Jumlah baris per dataset, Bronze dibanding Silver", 10.5, False, bd.MUTED)
+    add_column_chart(
+        slide, Inches(0.65), Inches(1.75), Inches(7.6), Inches(3.9),
+        ["public_power", "price", "weather", "actual_load", "stream"],
+        {
+            "Bronze": [54432, 2592, 2592, 2496, 707],
+            "Silver": [42336, 2016, 2016, 1920, 707],
+        },
+        [bd.ACCENT, bd.AMBER],
+        number_format="#,##0",
+        font_size=8,
     )
-    bd.add_table(
-        slide, Inches(6.85), Inches(1.75), Inches(5.5),
-        [2.55, 1.1, 1.4],
-        [
-            ["Silver", "Baris", "Status"],
-            ["public_power", "42.336", "lolos"],
-            ["price", "2.016", "lolos"],
-            ["weather_hourly", "2.016", "lolos"],
-            ["actual_load", "1.920", "lolos"],
-            ["actual_load_stream", "707", "lolos"],
-        ],
-        font_size=11, row_height=0.42,
-    )
-    bd.add_text(slide, Inches(0.75), Inches(4.65), Inches(11.8), Inches(0.3),
-                "Quality gate", 13, True, bd.INK)
+    bd.add_card(slide, Inches(8.5), Inches(1.7), Inches(3.85), Inches(3.5), bd.WHITE, bd.LINE)
+    bd.add_text(slide, Inches(8.75), Inches(1.9), Inches(3.4), Inches(0.3), "Quality gate", 14, True, bd.INK)
     bd.add_list(
-        slide, Inches(0.75), Inches(5.0), Inches(11.7), Inches(1.6),
+        slide, Inches(8.75), Inches(2.3), Inches(3.35), Inches(2.7),
         [
-            "Baris gagal masuk karantina, setiap run menghasilkan laporan mutu.",
-            "Stream memakai skema event di Bronze dan kolom batch di Silver.",
-            "Hanya DE_LU yang diterbitkan; berkas parquet kosong atau rusak dilewati.",
+            "Baris gagal masuk karantina",
+            "Laporan mutu per run",
+            "Stream: skema event di Bronze",
+            "Silver: kolom batch + quality",
+            "Hanya DE_LU, berkas rusak dilewati",
         ],
-        size=11, gap=7,
+        size=9.5, gap=6,
     )
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Angka snapshot 30 November. Stream 707 event unik dari 3.231 berkas parquet.")
@@ -163,30 +254,30 @@ def gold_slide(prs: Presentation, number: int) -> None:
     slide = bd.new_slide(prs)
     bd.add_eyebrow(slide, "GOLD")
     bd.add_title(slide, "Gold siap dianalisis")
-    bd.add_table(
-        slide, Inches(0.75), Inches(1.7), Inches(6.4),
-        [3.0, 1.4, 1.6],
-        [
-            ["Tabel", "Baris", "Isi"],
-            ["mart_hourly_mix", "10.584", "bauran per jam"],
-            ["mart_daily_price", "22", "harga harian"],
-            ["mart_forecast_features", "504", "fitur per jam"],
-            ["ml_load_predictions", "1.008", "dua versi model"],
-        ],
-        font_size=11, row_height=0.5,
+    bd.add_text(slide, Inches(0.75), Inches(1.48), Inches(7.0), Inches(0.3),
+                "Jumlah baris tabel Gold (skala log)", 10.5, False, bd.MUTED)
+    add_column_chart(
+        slide, Inches(0.65), Inches(1.75), Inches(7.2), Inches(3.7),
+        ["hourly_mix", "daily_price", "forecast", "predictions"],
+        {"Baris": [10584, 22, 504, 1008]},
+        [bd.ACCENT],
+        number_format="#,##0",
+        horizontal=True,
+        font_size=8,
     )
-    bd.add_card(slide, Inches(7.45), Inches(1.75), Inches(4.9), Inches(2.45), bd.ACCENT_SOFT)
-    bd.add_text(slide, Inches(7.7), Inches(1.95), Inches(4.4), Inches(0.35), "10 query Trino", 16, True, bd.ACCENT)
-    bd.add_text(slide, Inches(7.7), Inches(2.38), Inches(4.4), Inches(1.6),
-                "Semua query dijalankan pada 14-22 November. Contoh hasil: 4.515 baris bauran, "
-                "215 baris rekonsiliasi, dan 4 baris freshness.",
-                11, False, bd.INK, line_spacing=1.3)
-    bd.add_text(slide, Inches(0.75), Inches(4.65), Inches(11.8), Inches(0.3),
-                "Rekonsiliasi beban", 13, True, bd.INK)
-    bd.add_text(slide, Inches(0.75), Inches(5.0), Inches(11.8), Inches(1.2),
-                "mart_forecast_features menyatukan target beban Energy-Charts dengan beban aktual ENTSO-E. "
-                "Seluruh 215 jam pada 14-22 November memiliki nilai rekonsiliasi.",
-                11.5, False, bd.MUTED, line_spacing=1.3)
+    bd.add_card(slide, Inches(8.15), Inches(1.7), Inches(4.2), Inches(3.6), bd.ACCENT_SOFT)
+    bd.add_text(slide, Inches(8.4), Inches(1.9), Inches(3.7), Inches(0.6), "10 / 10", 30, True, bd.ACCENT)
+    bd.add_text(slide, Inches(8.4), Inches(2.45), Inches(3.7), Inches(0.3), "query Trino dijalankan", 11, True, bd.INK)
+    bd.add_text(slide, Inches(8.4), Inches(2.85), Inches(3.65), Inches(1.9),
+                "14-22 November:\n"
+                "4.515 baris bauran\n"
+                "215 baris rekonsiliasi\n"
+                "4 baris freshness",
+                10.5, False, bd.INK, line_spacing=1.35)
+    bd.add_text(slide, Inches(0.75), Inches(5.75), Inches(11.8), Inches(0.7),
+                "Rekonsiliasi beban: mart_forecast_features menyatukan target Energy-Charts "
+                "dengan beban aktual ENTSO-E. Seluruh 215 jam memiliki nilai.",
+                10.5, False, bd.MUTED, line_spacing=1.3)
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Bukti 10 query ada di docs/evidence/2026-11-30-gold-10-queries.md.")
 
@@ -197,16 +288,28 @@ def dashboard_slide(prs: Presentation, number: int) -> None:
     bd.add_title(slide, "Dashboard Streamlit")
     if DASHBOARD.exists():
         slide.shapes.add_picture(str(DASHBOARD), Inches(0.6), Inches(1.55), width=Inches(7.6))
+
+    kpis = [
+        ("198,1", "EUR/MWh", "harga"),
+        ("71.562,7", "MW", "beban puncak"),
+        ("63,2", "%", "terbarukan"),
+        ("689,3", "MW", "galat"),
+    ]
+    positions = [(8.45, 1.6), (10.35, 1.6), (8.45, 2.3), (10.35, 2.3)]
+    for (x, y), (value, unit, label) in zip(positions, kpis):
+        bd.add_card(slide, Inches(x), Inches(y), Inches(1.8), Inches(0.62), bd.ACCENT_SOFT)
+        bd.add_text(slide, Inches(x + 0.1), Inches(y + 0.05), Inches(1.6), Inches(0.28), value, 13, True, bd.ACCENT)
+        bd.add_text(slide, Inches(x + 0.1), Inches(y + 0.32), Inches(1.6), Inches(0.22), unit + " · " + label, 7.5, False, bd.MUTED)
+
     bd.add_list(
-        slide, Inches(8.45), Inches(1.75), Inches(4.2), Inches(3.7),
+        slide, Inches(8.45), Inches(3.2), Inches(4.2), Inches(2.5),
         [
-            ("Empat metrik:", "harga, beban puncak, porsi terbarukan, galat prediksi"),
             ("Lima grafik:", "bauran, terbarukan, harga, prediksi, rekonsiliasi"),
             ("Filter:", "tanggal, negara, zona harga"),
             ("Freshness:", "jumlah baris dan waktu update"),
             ("Refresh:", "otomatis 60 detik"),
         ],
-        size=10.5, gap=8,
+        size=9.5, gap=6,
     )
     bd.add_text(slide, Inches(0.75), Inches(6.6), Inches(11.8), Inches(0.3),
                 "Membaca Gold lewat Trino. Bukti: docs/evidence/2026-11-29-dashboard-streamlit.md", 9.5, False, bd.MUTED)
@@ -272,13 +375,14 @@ def stream_slide(prs: Presentation, number: int) -> None:
         ],
         size=10.5, gap=7,
     )
-    bd.add_card(slide, Inches(6.8), Inches(2.95), Inches(5.55), Inches(2.1), bd.WHITE, bd.LINE)
-    bd.add_text(slide, Inches(7.03), Inches(3.12), Inches(5.1), Inches(0.3), "Angka uji", 14, True, bd.INK)
-    bd.add_text(slide, Inches(7.03), Inches(3.5), Inches(5.1), Inches(1.4),
-                "50.332 event mentah -> 707 event unik.\n"
-                "Silver 707 baris, 0 karantina.\n"
-                "Lag 6.000 pesan memicu alert, lalu resolved.",
-                10.5, False, bd.INK, line_spacing=1.35)
+    bd.add_text(slide, Inches(6.8), Inches(2.45), Inches(5.5), Inches(0.3),
+                "Lag pesan saat uji alert", 11, True, bd.INK)
+    add_line_chart(
+        slide, Inches(6.7), Inches(2.75), Inches(5.7), Inches(2.35),
+        ["15:39", "15:55", "15:56", "15:57"],
+        [0, 6000, 0, 0],
+        bd.AMBER,
+    )
     bd.add_text(slide, Inches(0.75), Inches(5.75), Inches(11.8), Inches(0.3),
                 "F-04 dan F-05 selesai. Bukti: docs/evidence/2026-11-29-streaming-event-time.md dan 2026-11-30-stream-batch-bridge.md",
                 9.5, False, bd.MUTED)
@@ -290,29 +394,30 @@ def ml_slide(prs: Presentation, number: int) -> None:
     slide = bd.new_slide(prs)
     bd.add_eyebrow(slide, "MACHINE LEARNING")
     bd.add_title(slide, "Dua eksperimen, satu model terbaik")
-    bd.add_table(
-        slide, Inches(0.75), Inches(1.75), Inches(8.2),
-        [2.7, 1.3, 1.3, 1.2, 1.0],
-        [
-            ["Model", "MAE", "RMSE", "MAPE", "R2"],
-            ["Ridge", "1.302,35", "1.642,63", "2,38%", "0,959"],
-            ["HistGradientBoosting", "887,39", "1.133,38", "1,62%", "0,980"],
-        ],
-        font_size=10.5, row_height=0.5,
+    bd.add_text(slide, Inches(0.75), Inches(1.48), Inches(7.2), Inches(0.3),
+                "MAE dan RMSE pada test set yang sama", 10.5, False, bd.MUTED)
+    add_column_chart(
+        slide, Inches(0.65), Inches(1.75), Inches(7.6), Inches(3.3),
+        ["Ridge", "HistGradientBoosting"],
+        {"MAE": [1302.35, 887.39], "RMSE": [1642.63, 1133.38]},
+        [bd.ACCENT, bd.AMBER],
+        number_format="#,##0.0",
+        font_size=8,
     )
-    bd.add_card(slide, Inches(9.3), Inches(1.75), Inches(3.05), Inches(2.2), bd.ACCENT_SOFT)
-    bd.add_text(slide, Inches(9.52), Inches(1.95), Inches(2.6), Inches(0.3), "Model terbaik", 12, True, bd.MUTED)
-    bd.add_text(slide, Inches(9.52), Inches(2.3), Inches(2.6), Inches(1.2),
-                "HistGradientBoosting\nMAE 887,39\n403 latih / 101 uji", 10.5, True, bd.INK, line_spacing=1.3)
+    bd.add_card(slide, Inches(8.5), Inches(1.7), Inches(3.85), Inches(3.35), bd.ACCENT_SOFT)
+    bd.add_text(slide, Inches(8.75), Inches(1.9), Inches(3.4), Inches(0.3), "Model terbaik", 11, True, bd.MUTED)
+    bd.add_text(slide, Inches(8.75), Inches(2.2), Inches(3.4), Inches(0.7), "HistGradient\nBoosting", 18, True, bd.ACCENT, line_spacing=1.1)
+    bd.add_text(slide, Inches(8.75), Inches(3.0), Inches(3.35), Inches(1.8),
+                "MAE 887,39\nRMSE 1.133,38\nMAPE 1,62%\nR2 0,980\n403 latih / 101 uji",
+                10.5, False, bd.INK, line_spacing=1.35)
     bd.add_list(
-        slide, Inches(0.75), Inches(4.1), Inches(11.8), Inches(2.2),
+        slide, Inches(0.75), Inches(5.3), Inches(11.8), Inches(1.4),
         [
-            ("Dataset:", "Gold mart_forecast_features, split waktu 80/20, seed 42"),
             ("MLflow:", "dua run FINISHED, parameter, metrik, versi dataset dan kode"),
             ("Artefak:", "model.pkl, metadata.json, latest_report.json di data/models"),
             ("Prediksi:", "1.008 baris; 24 baris malformed ditandai, bukan dipaksa"),
         ],
-        size=10.5, gap=7,
+        size=10, gap=5,
     )
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Bukti F-03, F-11, F-12 ada di docs/evidence/2026-11-30-ml-and-backfill.md.")
@@ -338,16 +443,25 @@ def observability_slide(prs: Presentation, number: int) -> None:
     bd.add_text(slide, Inches(9.9), Inches(1.9), Inches(2.25), Inches(2.0),
                 "6\nATURAN\nALERT", 17, True, bd.AMBER, PP_ALIGN.CENTER, line_spacing=1.35)
     bd.add_text(slide, Inches(0.75), Inches(4.55), Inches(11.8), Inches(0.3),
-                "Bukti firing dan resolved", 13, True, bd.INK)
-    bd.add_list(
-        slide, Inches(0.75), Inches(4.9), Inches(11.8), Inches(1.5),
-        [
-            "EuroGridExporterDown: 18 November, firing lalu resolved.",
-            "EuroGridFlowRunFailed: 29 November, run Silver gagal lalu pulih.",
-            "EuroGridStreamLagHigh: lag 6.000 pesan, firing 15.55, resolved 15.57.",
-        ],
-        size=10.5, gap=7,
-    )
+                "Status alert", 13, True, bd.INK)
+    alerts = [
+        ("Flow gagal", "terbukti", True),
+        ("Lag stream", "terbukti", True),
+        ("Exporter down", "terbukti", True),
+        ("CPU tinggi", "terbukti", True),
+        ("Memori rendah", "aktif", False),
+        ("Data stale", "aktif", False),
+    ]
+    positions = [(0.75, 4.95), (4.55, 4.95), (8.35, 4.95), (0.75, 5.5), (4.55, 5.5), (8.35, 5.5)]
+    for (x, y), (name, status, proven) in zip(positions, alerts):
+        fill = bd.ACCENT_SOFT if proven else bd.AMBER_SOFT
+        color = bd.ACCENT if proven else bd.AMBER
+        bd.add_card(slide, Inches(x), Inches(y), Inches(3.55), Inches(0.42), fill)
+        bd.add_text(slide, Inches(x + 0.12), Inches(y + 0.08), Inches(2.3), Inches(0.25), name, 9.5, True, bd.INK)
+        bd.add_text(slide, Inches(x + 2.55), Inches(y + 0.08), Inches(0.9), Inches(0.25), status, 8.5, True, color, PP_ALIGN.RIGHT)
+    bd.add_text(slide, Inches(0.75), Inches(6.15), Inches(11.8), Inches(0.3),
+                "Tiga tipe wajib sudah firing dan resolved. Dua alert resource menunggu kondisi nyata.",
+                9.5, False, bd.MUTED)
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Tiga tipe alert wajib sudah punya bukti. Dua alert resource tambahan juga aktif.")
 
@@ -364,22 +478,33 @@ def backup_slide(prs: Presentation, number: int) -> None:
     ]
     x = Inches(0.75)
     for value, label in cards:
-        bd.add_card(slide, x, Inches(1.65), Inches(2.82), Inches(1.3), bd.ACCENT_SOFT)
-        bd.add_text(slide, x + Inches(0.18), Inches(1.78), Inches(2.5), Inches(0.45), value, 24, True, bd.ACCENT)
-        bd.add_text(slide, x + Inches(0.18), Inches(2.28), Inches(2.5), Inches(0.5), label, 10, False, bd.MUTED)
+        bd.add_card(slide, x, Inches(1.55), Inches(2.82), Inches(1.2), bd.ACCENT_SOFT)
+        bd.add_text(slide, x + Inches(0.18), Inches(1.66), Inches(2.5), Inches(0.45), value, 24, True, bd.ACCENT)
+        bd.add_text(slide, x + Inches(0.18), Inches(2.15), Inches(2.5), Inches(0.45), label, 9.5, False, bd.MUTED)
         x += Inches(2.98)
+
+    timeline = [
+        ("Backup", "73 detik", 0.75),
+        ("Restore", "88 detik", 4.55),
+        ("Verifikasi", "Gold identik", 8.35),
+    ]
+    for label, detail, x in timeline:
+        bd.add_box(slide, Inches(x), Inches(3.15), Inches(3.55), Inches(0.7),
+                   f"{label}  ·  {detail}", fill=bd.WHITE, line=bd.LINE, title_size=10.5)
+    bd.add_arrow(slide, Inches(4.33), Inches(3.37), Inches(0.18), Inches(0.25))
+    bd.add_arrow(slide, Inches(8.13), Inches(3.37), Inches(0.18), Inches(0.25))
+
     bd.add_list(
-        slide, Inches(0.75), Inches(3.35), Inches(11.8), Inches(2.8),
+        slide, Inches(0.75), Inches(4.15), Inches(11.8), Inches(2.2),
         [
             ("Cakupan:", "Postgres iceberg, mlflow, metabase; volume Garage, artefak MLflow, state Prefect"),
             ("Rehearsal:", "checksum tabel, 4.095 berkas, integrity SQLite Garage dan Prefect"),
-            ("Restore destruktif:", "volume dikosongkan, isi dipulihkan, Gold identik, publish-gold tidak menggandakan"),
-            ("Sebelum backup:", "penulis dihentikan sejenak agar metadata dan object storage konsisten"),
+            ("Restore destruktif:", "volume dikosongkan, isi dipulihkan, publish-gold tidak menggandakan"),
             ("Belum tercakup:", "Redpanda, alert, Prometheus, Grafana, dan Marquez"),
         ],
-        size=10.5, gap=8,
+        size=9.8, gap=6,
     )
-    bd.add_text(slide, Inches(0.75), Inches(6.35), Inches(11.8), Inches(0.3),
+    bd.add_text(slide, Inches(0.75), Inches(6.45), Inches(11.8), Inches(0.3),
                 "Bukti: docs/evidence/2026-11-29-restore-rto-rpo.md", 9.5, False, bd.MUTED)
     bd.add_footer(slide, number)
     bd.add_notes(slide, "Restore dilakukan pada project yang sama. Target RTO di arsitektur 30 menit, hasil uji 88 detik.")
@@ -389,24 +514,26 @@ def closing_slide(prs: Presentation, number: int) -> None:
     slide = bd.new_slide(prs)
     bd.add_eyebrow(slide, "PENUTUP")
     bd.add_title(slide, "Selesai, dengan batas yang jelas")
+    add_progress_bar(slide, Inches(0.75), Inches(1.55), Inches(6.2), Inches(0.28), 1.0,
+                     "18 dari 18 requirement selesai")
     bd.add_list(
-        slide, Inches(0.75), Inches(1.7), Inches(6.4), Inches(3.8),
+        slide, Inches(0.75), Inches(2.1), Inches(6.4), Inches(3.4),
         [
             ("18/18 requirement", "punya kode, tes, dan bukti"),
             ("161 tes", "lulus di lokal dan clone bersih"),
             ("24 service", "23 punya healthcheck"),
             ("Satu jalur", "batch dan stream bertemu di Gold"),
         ],
-        size=13, gap=13,
+        size=12, gap=11,
     )
     bd.add_card(slide, Inches(7.4), Inches(1.7), Inches(4.95), Inches(3.8), bd.AMBER_SOFT)
     bd.add_text(slide, Inches(7.65), Inches(1.9), Inches(4.45), Inches(0.35), "Sisa pekerjaan", 15, True, bd.AMBER)
     bd.add_list(
         slide, Inches(7.65), Inches(2.35), Inches(4.4), Inches(2.9),
         [
-            "Merge PR #8 ke main",
-            "Update slide dan rekam video demo",
+            "Rekam video demo",
             "Segarkan data sebelum presentasi",
+            "Hapus branch feat/lokal-30nov setelah aman",
         ],
         size=11, gap=8,
     )
