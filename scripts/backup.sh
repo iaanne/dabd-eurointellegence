@@ -21,25 +21,37 @@ echo "== backup ke $DEST"
 echo "-- waktu (UTC): $(date -u +%FT%TZ)"
 
 WRITERS=(eurogrid-prefect-worker eurogrid-prefect-server eurogrid-iceberg-rest eurogrid-trino eurogrid-mlflow eurogrid-metabase eurogrid-streaming-producer eurogrid-streaming-consumer eurogrid-redpanda eurogrid-prometheus eurogrid-alertmanager eurogrid-alert-sink eurogrid-grafana eurogrid-marquez)
-echo "-- hentikan penulis: ${WRITERS[*]}"
-for c in "${WRITERS[@]}"; do
-  podman stop --time 30 "$c" >/dev/null 2>&1 || true
-done
-podman stop --time 30 eurogrid-garage >/dev/null
 
 cleanup() {
   echo "-- nyalakan lagi"
-  podman start eurogrid-garage >/dev/null || true
-  n=0
-  until [ "$(podman inspect --format '{{.State.Health.Status}}' eurogrid-garage 2>/dev/null)" = "healthy" ] || [ "$n" -ge 60 ]; do
-    sleep 2
-    n=$((n + 1))
-  done
+  if podman container exists eurogrid-garage >/dev/null 2>&1; then
+    podman start eurogrid-garage >/dev/null || echo "PERINGATAN: gagal menyalakan eurogrid-garage" >&2
+    n=0
+    until [ "$(podman inspect --format '{{.State.Health.Status}}' eurogrid-garage 2>/dev/null)" = "healthy" ] || [ "$n" -ge 60 ]; do
+      sleep 2
+      n=$((n + 1))
+    done
+  fi
   for c in "${WRITERS[@]}"; do
-    podman start "$c" >/dev/null 2>&1 || true
+    if podman container exists "$c" >/dev/null 2>&1; then
+      podman start "$c" >/dev/null 2>&1 || echo "PERINGATAN: gagal menyalakan $c" >&2
+    fi
   done
 }
 trap cleanup EXIT
+
+echo "-- hentikan penulis: ${WRITERS[*]}"
+for c in "${WRITERS[@]}"; do
+  if ! podman container exists "$c" >/dev/null 2>&1; then
+    echo "-- lewati $c: container tidak ada"
+    continue
+  fi
+  if ! podman stop --time 30 "$c" >/dev/null 2>&1; then
+    echo "GAGAL menghentikan $c. Backup dibatalkan agar salinan tidak setengah jadi." >&2
+    exit 1
+  fi
+done
+podman stop --time 30 eurogrid-garage >/dev/null
 
 echo "-- pg_dump (format custom)"
 for db in iceberg mlflow metabase; do
