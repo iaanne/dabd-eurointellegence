@@ -721,9 +721,9 @@ Rincian peran, RACI, dan milestone ada di [`docs/TEAM.pdf`](docs/TEAM.pdf).
 
 ## Langkah berikutnya
 
-1. Gabungkan branch `feat/lokal-30nov` ke `main` lewat pull request.
+Rencana selanjutnya ada di [`docs/laporan.md`](docs/laporan.md) bagian 12.
 
 ## Lisensi
 
-Belum ada berkas `LICENSE` di repositori ini. Data pihak ketiga tetap tunduk
-pada lisensi masing-masing sumber di tabel di atas.
+Kode di repositori ini memakai lisensi MIT, lihat [`LICENSE`](LICENSE). Data
+pihak ketiga tetap tunduk pada lisensi masing-masing sumber di tabel di atas.
