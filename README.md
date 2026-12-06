@@ -93,7 +93,8 @@ make test
 ```
 
 Isi `.env` sebelum melanjutkan: `ENTSOE_API_TOKEN`, `POSTGRES_PASSWORD`,
-`GRAFANA_ADMIN_PASSWORD`, dan `API_JWT_SECRET` minimal 32 karakter. Nilai
+`GRAFANA_ADMIN_PASSWORD`, dan `API_JWT_SECRET` minimal 32 karakter. Buat
+`API_JWT_SECRET` dengan `openssl rand -hex 32`. Nilai
 `GARAGE_S3_ACCESS_KEY` dan `GARAGE_S3_SECRET_KEY` diisi pada langkah 2 setelah
 kunci Garage dibuat. Bila `API_JWT_SECRET` kosong, API membuat rahasia acak per
 proses, sehingga token tidak berlaku setelah restart.

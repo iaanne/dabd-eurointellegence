@@ -209,7 +209,7 @@ def upload_bronze(*, settings: Settings | None = None) -> dict[str, Any]:
         secret_key=settings.garage_s3_secret_key,
         endpoint_override=settings.garage_s3_endpoint,
         region=settings.garage_s3_region,
-        scheme="http",
+        scheme=settings.garage_s3_scheme,
     )
 
     files = 0
