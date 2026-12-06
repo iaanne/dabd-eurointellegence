@@ -15,8 +15,11 @@ from eurogrid.dashboard.queries import (
     default_filters,
     latest_event_date_query,
     mean_forecast_error,
+    mean_reconciliation_diff_mw,
+    mean_reconciliation_diff_pct,
     normalize_filters,
     peak_load,
+    reconciliation_overlap_hours,
     timezone_label,
     timezone_short,
     zone_label,
@@ -118,3 +121,19 @@ def test_kpi_kembali_none_saat_data_kosong() -> None:
     assert peak_load(None) is None
     assert average_renewable_share(None) is None
     assert mean_forecast_error(None) is None
+    assert mean_reconciliation_diff_mw(None) is None
+    assert mean_reconciliation_diff_pct(kosong) is None
+    assert reconciliation_overlap_hours(kosong) == 0
+
+
+def test_kpi_rekonsiliasi_dihitung_dari_kolom_yang_benar() -> None:
+    frame = pd.DataFrame(
+        {
+            "diff_mw": [100.0, -300.0, None],
+            "abs_diff_pct": [2.0, 4.0, None],
+        }
+    )
+
+    assert mean_reconciliation_diff_mw(frame) == pytest.approx(200.0)
+    assert mean_reconciliation_diff_pct(frame) == pytest.approx(3.0)
+    assert reconciliation_overlap_hours(frame) == 2

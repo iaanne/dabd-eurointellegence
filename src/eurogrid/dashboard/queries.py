@@ -172,3 +172,20 @@ def mean_forecast_error(frame: pd.DataFrame | None) -> float | None:
     """Rata-rata galat absolut prediksi beban dalam MW."""
     values = _numeric(frame, "abs_error_mw")
     return float(values.mean()) if not values.empty else None
+
+
+def mean_reconciliation_diff_mw(frame: pd.DataFrame | None) -> float | None:
+    """Rata-rata selisih absolut beban Energy-Charts terhadap ENTSO-E dalam MW."""
+    values = _numeric(frame, "diff_mw").abs()
+    return float(values.mean()) if not values.empty else None
+
+
+def mean_reconciliation_diff_pct(frame: pd.DataFrame | None) -> float | None:
+    """Rata-rata selisih persen beban Energy-Charts terhadap ENTSO-E."""
+    values = _numeric(frame, "abs_diff_pct")
+    return float(values.mean()) if not values.empty else None
+
+
+def reconciliation_overlap_hours(frame: pd.DataFrame | None) -> int:
+    """Jumlah jam irisan yang dipakai untuk rekonsiliasi."""
+    return int(_numeric(frame, "abs_diff_pct").count())

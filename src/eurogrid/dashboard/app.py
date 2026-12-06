@@ -28,8 +28,11 @@ from eurogrid.dashboard.queries import (
     default_filters,
     latest_event_date_query,
     mean_forecast_error,
+    mean_reconciliation_diff_mw,
+    mean_reconciliation_diff_pct,
     normalize_filters,
     peak_load,
+    reconciliation_overlap_hours,
     timezone_label,
     timezone_short,
     zone_label,
@@ -345,7 +348,16 @@ def render_dashboard(filters: DashboardFilters, display_timezone: str) -> None:
             st.plotly_chart(figure)
 
     st.subheader("Rekonsiliasi beban")
-    figure = reconciliation_figure(frames.get("reconciliation", pd.DataFrame()), display_timezone)
+    reconciliation = frames.get("reconciliation", pd.DataFrame())
+    diff_mw = mean_reconciliation_diff_mw(reconciliation)
+    diff_pct = mean_reconciliation_diff_pct(reconciliation)
+    overlap = reconciliation_overlap_hours(reconciliation)
+    if diff_mw is not None and diff_pct is not None:
+        st.caption(
+            "Rata-rata selisih Energy-Charts terhadap ENTSO-E: "
+            f"{diff_mw:,.1f} MW ({diff_pct:,.2f} persen) pada {overlap} jam irisan."
+        )
+    figure = reconciliation_figure(reconciliation, display_timezone)
     if figure is None:
         st.info("Belum ada irisan data batch dan stream pada rentang ini.")
     else:
