@@ -1,9 +1,10 @@
 # Laporan Proyek DABD: EuroGrid Intelligence
 
 Platform data kelistrikan Eropa untuk tugas besar mata kuliah. Dokumen ini
-merangkum kondisi implementasi per 30 November 2026. Commit terakhir di `main`
-adalah `47de5f0`, merge PR #7 tanggal 29 November 2026. Pekerjaan 29 dan 30
-November berada di branch `feat/lokal-30nov` dan belum di-commit.
+merangkum kondisi implementasi per 7 Desember 2026. Commit terakhir di `main`
+adalah `581a51b`, merge PR #12 tanggal 6 Desember 2026. Sebelas pull request
+sudah tergabung, termasuk pekerjaan 29 dan 30 November lewat PR #8, #9, #10,
+#11, dan #12.
 
 ## 1. Ringkasan
 
@@ -39,7 +40,7 @@ scikit-learn dan dicatat di MLflow.
 | Dashboard | Jalan | Streamlit, empat metrik, lima grafik, freshness, refresh 60 detik |
 | API | Jalan | FastAPI, JWT, tiga peran, audit log, OpenAPI |
 | Backup dan restore | Jalan | Restore destruktif diuji, RTO 88 detik, RPO 0 pada snapshot |
-| Tes | Jalan | 161 tes lulus lewat `make test` |
+| Tes | Jalan | 167 tes lulus lewat `make test` |
 
 ## 3. Arsitektur
 
@@ -103,6 +104,10 @@ Dua puluh tiga layanan yang berjalan terus sudah punya `healthcheck` di compose.
 Satu pengecualian adalah `redpanda-topics`, service one-shot yang membuat topic
 lalu keluar.
 
+Metabase masih terdaftar di compose, tetapi penyajian utama memakai Streamlit
+agar tidak bergantung pada driver Trino tambahan. Keputusan ini tercatat sebagai
+ADR-06 di `docs/architecture.md`.
+
 ## 5. Status fitur F-01 sampai F-18
 
 | ID | Fitur | Pemilik | Status | Catatan |
@@ -117,14 +122,14 @@ lalu keluar.
 | F-08 | Quality gate | Nad | Selesai | Lima dataset, karantina, ambang 1 persen |
 | F-09 | Metadata dan lineage | Nad | Selesai | Katalog 14 entri dan lineage Gold terbukti di Marquez |
 | F-10 | Serving SQL dan API | Jim, El | Selesai | Tiga mart, sepuluh query dieksekusi, tiga endpoint baca, OpenAPI |
-| F-11 | Dataset ML dan versioning | Jim | Selesai | Dua run MLflow, metrik, parameter, dan artefak di `data/models` |
+| F-11 | Dataset ML dan versioning | Jim | Selesai | Dua run MLflow, metrik, parameter, dan artefak lokal plus salinan di Garage S3 |
 | F-12 | Integrasi inference | Jim | Selesai | 1.008 prediksi, 24 baris malformed ditandai |
-| F-13 | Dashboard analitik | El | Selesai | Streamlit, empat metrik, lima grafik, dua filter, refresh 60 detik |
+| F-13 | Dashboard analitik | El | Selesai | Streamlit, empat metrik, lima grafik, filter rentang tanggal, negara/zona, zona waktu tampilan, refresh 60 detik |
 | F-14 | Metrik dan log terstruktur | Nad | Selesai | Prometheus, Grafana, log JSON dengan `run_id` |
 | F-15 | Alert teruji | Nad | Selesai | Enam aturan; job gagal dan lag stream punya bukti firing/resolved |
 | F-16 | Keamanan dan audit | El | Selesai | JWT, tiga peran, PBKDF2, audit JSONL; rate limit belum |
 | F-17 | Recovery dan backup | Ian | Selesai | Restore destruktif, RTO 88 detik, RPO 0 pada snapshot |
-| F-18 | Tes dan reproducibility | Nad | Selesai | Clone branch `feat/lokal-30nov` lulus 161 tes |
+| F-18 | Tes dan reproducibility | Nad | Selesai | `main` di commit `581a51b` lulus 167 tes |
 
 ## 6. Isi lakehouse
 
@@ -180,7 +185,7 @@ Prasyarat: Podman, `podman-compose`, Python 3.12, dan `uv`.
 
 ```bash
 make setup              # pasang dependensi, termasuk extra dev
-make test               # 161 tes
+make test               # 167 tes
 make prefect-up         # Prefect server dan worker
 make prefect-deploy     # daftarkan empat deployment
 make prefect-run        # jalankan satu run batch
@@ -200,14 +205,15 @@ Grafana, dan `API_JWT_SECRET`.
 
 ## 9. Pengujian
 
-- `uv run pytest` melaporkan 161 tes lulus pada kondisi ini.
+- `uv run pytest` melaporkan 167 tes lulus pada `main` di commit `581a51b`.
 - `make test` menjalankan perintah yang sama.
 - Tes mencakup ingest, revisi sumber, Silver, katalog, lineage, metrik, alert,
   konfigurasi Prefect, streaming, API, dashboard, penerbitan stream, dan
   penggabungan Gold.
 - `podman-compose -f compose.yaml config -q` memvalidasi seluruh berkas compose.
 - Clone bersih branch `feat/lokal-30nov` pada commit `30edef0` lulus 161 tes,
-  tercatat di `docs/evidence/2026-11-19-clone-bersih.md`.
+  tercatat di `docs/evidence/2026-11-19-clone-bersih.md`. Angka itu berlaku untuk
+  commit saat itu; `main` sekarang lulus 167 tes.
 
 ## 10. Bukti
 
@@ -237,8 +243,10 @@ Seluruh bukti ada di `docs/evidence/`.
 
 ## 11. Keterbatasan dan risiko
 
-- Artefak model disimpan di `data/models`, bukan object storage MLflow.
-  Prediksi lama per `model_version` belum punya kebijakan retensi.
+- Artefak model disimpan di `EUROGRID_DATA_DIR/models` dan diunggah ke Garage S3
+  pada `s3://<bucket>/models/<model_version>/`. Unggahan bersifat best effort,
+  gagal unggah tidak membatalkan pelatihan. Prediksi lama per `model_version`
+  belum punya kebijakan retensi.
 - Jembatan stream hanya memproses DE_LU. Tabel Bronze dan Silver stream
   bertambah secara append, dan berkas parquet kosong atau rusak dilewati.
 - Gold dibangun ulang penuh setiap penerbitan stream, tanpa training atau
@@ -250,15 +258,20 @@ Seluruh bukti ada di `docs/evidence/`.
   dengan penulisan aktif belum diuji.
 - Token ENTSO-E sempat tercetak di log container sebelum diperbaiki. Token
   sebaiknya dirotasi.
-- Angka baris di dokumen ini adalah snapshot 30 November, bukan hasil hitung
-  ulang otomatis.
-- Seluruh pekerjaan 29 dan 30 November belum di-commit.
+- Angka baris di dokumen ini adalah snapshot data 29 November 2026, bukan hasil
+  hitung ulang otomatis. Laporan diperbarui 7 Desember 2026, sedangkan sebagian
+  dokumen bukti tanggal 29 dan 30 November memakai rentang tanggal yang berbeda.
+- Pekerjaan 29 dan 30 November sudah digabung ke `main`; sebelumnya sempat
+  berada di branch `feat/lokal-30nov` yang belum di-commit.
 
 ## 12. Rencana berikutnya
 
 | Prioritas | Pekerjaan | Pemilik | Ukuran selesai |
 | --- | --- | --- | --- |
-| 1 | Gabungkan branch `feat/lokal-30nov` ke `main` | Tim | Pull request dan merge |
+| 1 | Menyiapkan narasi demo singkat untuk setiap bagian | Tim | Naskah demo siap |
+| 2 | Menyelaraskan angka dokumen bukti lama agar memakai rentang tanggal yang sama | Nad | Rentang tanggal konsisten |
+| 3 | Menjadikan Metabase opsional agar hemat memori saat demo | Ian | Service Metabase punya profil terpisah |
+| 4 | Menambah cakupan NL dan GB di Silver dan Gold | El | Filter negara memuat NL dan GB |
 
 ## 13. Struktur repositori
 
@@ -267,7 +280,7 @@ flows/            flow Prefect batch, Gold, dan stream-publish
 src/eurogrid/     paket Python: ingest, silver, gold, streaming, api, dashboard
 infra/            konfigurasi dan image Garage, Iceberg, Prefect, Trino,
                   MLflow, API, dashboard, Prometheus, Grafana
-tests/            161 tes
+tests/            167 tes
 docs/             PRD, arsitektur, kontrak data, bukti
 config/           katalog dataset dan konfigurasi streaming
 data/bronze/      parquet lokal
