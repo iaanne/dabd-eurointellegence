@@ -135,3 +135,37 @@ keadaan kosong.
   jaringan.
 - Metabase masih ada di stack, tetapi tidak dipakai untuk F-13. Keputusan dan
   alasannya ada di ADR-06 `docs/architecture.md`.
+
+## Pembaruan 7 Desember 2026
+
+Sejak catatan 29 November, dashboard menambah satu ringkasan selisih di atas
+grafik rekonsiliasi. Angkanya dihitung dari kolom `diff_mw` dan `abs_diff_pct`
+pada query `load_source_reconciliation`. Data di bawah diambil ulang dari stack
+yang dinyalakan 7 Desember 2026, rentang `2026-11-16` sampai `2026-11-22`,
+negara `de`, zona `DE-LU`.
+
+Empat KPI pada rentang itu:
+
+| Metrik | Nilai dashboard | SQL Trino | Cocok |
+| --- | --- | --- | --- |
+| Harga rata-rata | `198.1 EUR/MWh` | 198,0692 | Ya |
+| Beban puncak | `71,562.7 MW` | 71.562,7 | Ya |
+| Porsi terbarukan | `63.2 %` | 63,2125 | Ya |
+| Galat prediksi | `670.3 MW` | 670,2854 | Ya |
+
+Galat prediksi memakai satu versi model saja, yaitu
+`candidate_hist_gradient_boosting-4d8a993d-s42`, sesuai query
+`load_forecast_vs_actual`.
+
+Ringkasan rekonsiliasi yang baru:
+
+```text
+Rata-rata selisih Energy-Charts terhadap ENTSO-E: 736.9 MW (1.26 persen) pada 167 jam irisan.
+```
+
+Untuk seluruh rentang `2026-11-01` sampai `2026-11-22`, rata-rata selisih
+`695,1 MW` (`1,20 persen`) pada 479 jam. Selisih terbesar pada rentang bawaan
+mencapai `7.571,5 MW` pada satu jam, sehingga rata-ratanya terangkat. Jam itu
+perlu diperiksa terpisah bila angkanya dipertanyakan.
+
+Uji otomatis: 168 lulus, termasuk 12 tes dashboard.
