@@ -7,14 +7,19 @@ import pytest
 
 from eurogrid.dashboard.queries import (
     CARDS,
+    TIMEZONES,
     average_price,
     average_renewable_share,
     build_queries,
+    country_label,
     default_filters,
     latest_event_date_query,
     mean_forecast_error,
     normalize_filters,
     peak_load,
+    timezone_label,
+    timezone_short,
+    zone_label,
 )
 
 
@@ -25,6 +30,22 @@ def test_default_filters_tujuh_hari_berakhir_kemarin() -> None:
     assert filters.end == date(2026, 11, 28)
     assert filters.country == "de"
     assert filters.bzn == "DE-LU"
+
+
+def test_label_negara_dan_zona_mudah_dibaca() -> None:
+    assert country_label("de") == "Jerman (DE)"
+    assert country_label("nl") == "Belanda (NL)"
+    assert country_label("gb") == "Britania Raya (GB)"
+    assert zone_label("DE-LU") == "Jerman-Luksemburg (DE-LU)"
+    assert zone_label("NL") == "Belanda (NL)"
+    assert zone_label("GB") == "Britania Raya (GB)"
+
+
+def test_label_zona_waktu() -> None:
+    assert TIMEZONES == ("UTC", "Europe/Berlin", "Asia/Jakarta")
+    assert timezone_label("Asia/Jakarta") == "WIB (UTC+7)"
+    assert timezone_short("Asia/Jakarta") == "WIB"
+    assert timezone_short("Europe/Berlin") == "CET/CEST"
 
 
 def test_default_filters_memakai_tanggal_data_terakhir() -> None:

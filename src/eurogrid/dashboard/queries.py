@@ -13,8 +13,53 @@ import pandas as pd
 
 from ..gold.queries import GOLD_QUERIES, render_query, validate_date_range
 
-COUNTRIES = ("de", "nl", "gb")
-BIDDING_ZONES = ("DE-LU", "NL", "GB")
+COUNTRIES = ("de",)
+BIDDING_ZONES = ("DE-LU",)
+TIMEZONES = ("UTC", "Europe/Berlin", "Asia/Jakarta")
+
+TIMEZONE_LABELS = {
+    "UTC": "UTC",
+    "Europe/Berlin": "Europe/Berlin (CET/CEST)",
+    "Asia/Jakarta": "WIB (UTC+7)",
+}
+
+TIMEZONE_SHORT = {
+    "UTC": "UTC",
+    "Europe/Berlin": "CET/CEST",
+    "Asia/Jakarta": "WIB",
+}
+
+COUNTRY_LABELS = {
+    "de": "Jerman (DE)",
+    "nl": "Belanda (NL)",
+    "gb": "Britania Raya (GB)",
+}
+
+ZONE_LABELS = {
+    "DE-LU": "Jerman-Luksemburg (DE-LU)",
+    "NL": "Belanda (NL)",
+    "GB": "Britania Raya (GB)",
+}
+
+
+def country_label(code: str) -> str:
+    """Label negara yang mudah dibaca, tetap menyertakan kode sumber."""
+    return COUNTRY_LABELS.get(str(code).strip().lower(), str(code).upper())
+
+
+def zone_label(code: str) -> str:
+    """Label zona harga yang mudah dibaca."""
+    return ZONE_LABELS.get(str(code).strip(), str(code))
+
+
+def timezone_label(code: str) -> str:
+    """Label zona waktu untuk pemilih di sidebar."""
+    return TIMEZONE_LABELS.get(str(code).strip(), str(code))
+
+
+def timezone_short(code: str) -> str:
+    """Label pendek zona waktu untuk sumbu grafik."""
+    return TIMEZONE_SHORT.get(str(code).strip(), str(code))
 DEFAULT_LOOKBACK_DAYS = 7
 
 # Nama kartu dashboard -> nama query di registri Gold.

@@ -28,6 +28,18 @@ def test_render_query_valid() -> None:
     assert "bzn = 'DE-LU'" in sql
 
 
+def test_query_prediksi_memakai_satu_versi_model_terbaru() -> None:
+    sql = render_query(
+        "load_forecast_vs_actual",
+        start_date="2026-11-16",
+        end_date="2026-11-22",
+        country="de",
+    )
+    assert "latest_version" in sql
+    assert "JOIN latest_version" in sql
+    assert sql.count("FROM iceberg.gold.ml_load_predictions") == 2
+
+
 def test_render_query_tanggal_invalid_ditolak() -> None:
     with pytest.raises(ValueError, match="tidak valid"):
         validate_date_range("2026-13-45", "2026-11-07")

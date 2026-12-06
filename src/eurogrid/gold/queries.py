@@ -179,6 +179,20 @@ ORDER BY event_date
         name="load_forecast_vs_actual",
         description="Perbandingan prediksi model ML vs beban aktual.",
         sql="""
+WITH ranked_versions AS (
+    SELECT
+        p.model_version,
+        MAX(p.predicted_at) AS last_predicted_at
+    FROM iceberg.gold.ml_load_predictions AS p
+    WHERE p.country = '{country}'
+    GROUP BY p.model_version
+),
+latest_version AS (
+    SELECT model_version
+    FROM ranked_versions
+    ORDER BY last_predicted_at DESC, model_version DESC
+    LIMIT 1
+)
 SELECT
     p.timestamp_utc,
     p.country,
@@ -189,6 +203,7 @@ SELECT
     p.error_status,
     p.predicted_at
 FROM iceberg.gold.ml_load_predictions AS p
+JOIN latest_version ON p.model_version = latest_version.model_version
 WHERE p.country = '{country}'
   AND DATE(p.timestamp_utc) BETWEEN DATE '{start_date}' AND DATE '{end_date}'
 ORDER BY p.timestamp_utc
