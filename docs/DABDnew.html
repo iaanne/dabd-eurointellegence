@@ -107,7 +107,7 @@
         <div class="card kpi"><div class="val">11</div><div class="lbl">pull request tergabung</div></div>
       </div>
     </div>
-    <div class="footer"><span>Ian, Nad, Jim, El</span><span>1 / 12</span></div>
+    <div class="footer"><span>Ian, Nad, Jim, El</span><span>1 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Arsitektur">
@@ -136,7 +136,7 @@
         <div class="step"><div class="t">Jembatan per jam</div><div class="d">Bronze, Silver, lalu Gold</div></div>
       </div>
     </div>
-    <div class="footer"><span>Arsitektur</span><span>2 / 12</span></div>
+    <div class="footer"><span>Arsitektur</span><span>2 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Garage">
@@ -149,7 +149,7 @@
         <div class="fact"><b>49 MB</b><span>total terpakai</span></div>
       </div>
     </div>
-    <div class="footer"><span>Garage</span><span>3 / 12</span></div>
+    <div class="footer"><span>Garage</span><span>3 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Prefect">
@@ -162,7 +162,7 @@
         <div class="fact"><b>100%</b><span>work pool tuntas</span></div>
       </div>
     </div>
-    <div class="footer"><span>Orkestrasi</span><span>4 / 12</span></div>
+    <div class="footer"><span>Orkestrasi</span><span>4 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Streamlit">
@@ -175,7 +175,7 @@
         <div class="fact"><b>670,3</b><span>galat prediksi MW</span></div>
       </div>
     </div>
-    <div class="footer"><span>Serving</span><span>5 / 12</span></div>
+    <div class="footer"><span>Serving</span><span>5 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Trino">
@@ -188,7 +188,7 @@
         <div class="fact"><b>10 query</b><span>semua tereksekusi</span></div>
       </div>
     </div>
-    <div class="footer"><span>Query</span><span>6 / 12</span></div>
+    <div class="footer"><span>Query</span><span>6 / 13</span></div>
   </section>
 
   <section class="slide" data-title="MLflow">
@@ -201,7 +201,7 @@
         <div class="fact"><b>594,4 MW</b><span>MAE model 24 jam NL</span></div>
       </div>
     </div>
-    <div class="footer"><span>Machine learning</span><span>7 / 12</span></div>
+    <div class="footer"><span>Machine learning</span><span>7 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Grafana">
@@ -214,7 +214,7 @@
         <div class="fact"><b>0</b><span>error scrape</span></div>
       </div>
     </div>
-    <div class="footer"><span>Observability</span><span>8 / 12</span></div>
+    <div class="footer"><span>Observability</span><span>8 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Marquez">
@@ -227,7 +227,7 @@
         <div class="fact"><b>Completed</b><span>gold, stream, silver</span></div>
       </div>
     </div>
-    <div class="footer"><span>Lineage</span><span>9 / 12</span></div>
+    <div class="footer"><span>Lineage</span><span>9 / 13</span></div>
   </section>
 
   <section class="slide" data-title="API">
@@ -240,7 +240,7 @@
         <div class="fact"><b>JWT HS256</b><span>token dan audit log</span></div>
       </div>
     </div>
-    <div class="footer"><span>Serving</span><span>10 / 12</span></div>
+    <div class="footer"><span>Serving</span><span>10 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Lapisan data">
@@ -255,7 +255,23 @@
         Gold juga memuat 44 harga harian, 1.032 fitur prakiraan, 1.008 prediksi 1 jam, dan 1.008 prediksi 24 jam.
       </p>
     </div>
-    <div class="footer"><span>Medallion</span><span>11 / 12</span></div>
+    <div class="footer"><span>Medallion</span><span>11 / 13</span></div>
+  </section>
+
+  <section class="slide" data-title="Stakeholder">
+    <div class="slide-head"><h2>Stakeholder dan keputusan</h2><span class="kicker">Pemanfaatan</span></div>
+    <div class="body-flex" style="justify-content:center;">
+      <div class="grid-3">
+        <div class="card"><div class="kicker">TSO</div><p class="small" style="margin-top:6px;">Cadangan operasi dan keseimbangan jam berikutnya.</p></div>
+        <div class="card"><div class="kicker">Pasar</div><p class="small" style="margin-top:6px;">Tawaran day-ahead dan posisi intraday.</p></div>
+        <div class="card"><div class="kicker">Pembangkit</div><p class="small" style="margin-top:6px;">Dispatch, pemeliharaan, dan penyimpanan.</p></div>
+        <div class="card"><div class="kicker">Distributor</div><p class="small" style="margin-top:6px;">Pengisian kendaraan listrik dan demand response.</p></div>
+        <div class="card"><div class="kicker">Regulator</div><p class="small" style="margin-top:6px;">Keamanan pasokan dan kecukupan cadangan.</p></div>
+        <div class="card"><div class="kicker">Konsumen</div><p class="small" style="margin-top:6px;">Menggeser beban ke jam yang lebih murah.</p></div>
+      </div>
+      <p class="muted" style="margin-top:18px; font-size:clamp(12px,1.2vw,17px);">Model 1 jam untuk DE, model 24 jam untuk DE dan NL. Ini prototipe, bukan sistem operasi.</p>
+    </div>
+    <div class="footer"><span>Stakeholder</span><span>12 / 13</span></div>
   </section>
 
   <section class="slide" data-title="Status dan langkah">
@@ -272,7 +288,7 @@
         <div class="card"><div class="kicker">Berikutnya</div><p class="small" style="margin-top:6px;">Cakupan NL dan GB setelah Gold siap.</p></div>
       </div>
     </div>
-    <div class="footer"><span>Terima kasih</span><span>12 / 12</span></div>
+    <div class="footer"><span>Terima kasih</span><span>13 / 13</span></div>
   </section>
 
 </div>

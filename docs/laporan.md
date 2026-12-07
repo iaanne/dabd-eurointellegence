@@ -181,7 +181,41 @@ Streaming:
   `run_ml=false`.
 - Jembatan memproses DE_LU dan NL. GB belum masuk Gold.
 
-## 8. Cara menjalankan
+## 8. Pemanfaatan prakiraan dan stakeholder
+
+Ada dua prakiraan dengan jarak berbeda. Model 1 jam memprediksi beban satu jam
+ke depan untuk DE. Model day-ahead memprediksi 24 jam ke depan untuk DE dan NL.
+Keduanya bebas kebocoran data, tetapi masih prototipe dengan data historis.
+
+Galat pada test set:
+
+| Model | Negara | MAE (MW) | MAPE (%) |
+| --- | --- | ---: | ---: |
+| 1 jam | DE | 887,4 | 1,62 |
+| 24 jam | DE | 2.270,8 | 3,95 |
+| 24 jam | NL | 594,4 | 3,83 |
+
+Stakeholder dan keputusan yang bisa diambil:
+
+| Stakeholder | Horizon relevan | Keputusan |
+| --- | --- | --- |
+| Operator transmisi (TSO) | 1 jam dan 24 jam | Menyiapkan cadangan operasi, mengaktifkan pembangkit, mengelola kemacetan, dan menyeimbangkan sistem |
+| Pedagang dan peserta pasar | 24 jam | Menyusun tawaran day-ahead dan menyesuaikan posisi intraday |
+| Operator pembangkit dan energi terbarukan | 24 jam | Menjadwalkan dispatch, memilih jendela pemeliharaan, dan mengatur penyimpanan |
+| Distributor dan pemerintah daerah | 24 jam | Merencanakan pengisian kendaraan listrik, demand response, dan kesiapan jaringan lokal |
+| Regulator dan kementerian energi | 24 jam, agregat | Memantau keamanan pasokan, menilai kecukupan cadangan, dan menyusun bahan kebijakan |
+| Konsumen industri dan agregator | 24 jam | Menggeser beban ke jam yang lebih murah dan mengikuti program demand response |
+| Peneliti dan publik | keduanya | Menilai konsistensi sumber dan memakai data terbuka untuk analisis |
+
+Pemerintah dan regulator tidak memakai prakiraan ini untuk keputusan
+operasional. Yang realistis: memantau keamanan pasokan, menilai kecukupan
+cadangan, dan memakai konsistensi data sebagai bahan kebijakan keterbukaan data.
+
+Batas yang harus disebut saat presentasi: horizon terbatas, cakupan hanya DE dan
+NL, model 1 jam khusus DE, dan ini prototipe dengan data historis. Angka di atas
+menggambarkan potensi, bukan jaminan operasi.
+
+## 9. Cara menjalankan
 
 Prasyarat: Podman, `podman-compose`, Python 3.12, dan `uv`.
 
@@ -205,7 +239,7 @@ Urutan lengkap dari clone ada di `README.md`. Isi `.env` dari `.env.example`,
 lalu isi token ENTSO-E, kata sandi Postgres, kredensial Garage, kata sandi
 Grafana, dan `API_JWT_SECRET`.
 
-## 9. Pengujian
+## 10. Pengujian
 
 - `uv run pytest` melaporkan 168 tes lulus pada `main`.
 - `make test` menjalankan perintah yang sama.
@@ -217,7 +251,7 @@ Grafana, dan `API_JWT_SECRET`.
   tercatat di `docs/evidence/2026-11-19-clone-bersih.md`. Angka itu berlaku untuk
   commit saat itu; `main` sekarang lulus 168 tes.
 
-## 10. Bukti
+## 11. Bukti
 
 Seluruh bukti ada di `docs/evidence/`.
 
@@ -244,7 +278,7 @@ Seluruh bukti ada di `docs/evidence/`.
 | `2026-11-30-ml-and-backfill.md` | Eksperimen MLflow, prediksi, payload rusak, dan backfill idempoten |
 | `2026-12-07-nl-gold-day-ahead.md` | Gold untuk DE dan NL, perbaikan dedup Bronze, dan model day-ahead 24 jam |
 
-## 11. Keterbatasan dan risiko
+## 12. Keterbatasan dan risiko
 
 - Artefak model disimpan di `EUROGRID_DATA_DIR/models` dan diunggah ke Garage S3
   pada `s3://<bucket>/models/<model_version>/`. Unggahan bersifat best effort,
@@ -272,7 +306,7 @@ Seluruh bukti ada di `docs/evidence/`.
 - Baru horizon 24 jam. Kurva galat t+1 sampai t+24 belum dibuat.
 - Model 1 jam tetap khusus DE. NL baru punya model day-ahead.
 
-## 12. Rencana berikutnya
+## 13. Rencana berikutnya
 
 | Prioritas | Pekerjaan | Pemilik | Ukuran selesai |
 | --- | --- | --- | --- |
@@ -282,7 +316,7 @@ Seluruh bukti ada di `docs/evidence/`.
 | 4 | Menambah cakupan GB di Silver dan Gold | El | Filter negara memuat GB |
 | 5 | Menyiapkan narasi demo singkat untuk setiap bagian | Tim | Naskah demo siap |
 
-## 13. Struktur repositori
+## 14. Struktur repositori
 
 ```text
 flows/            flow Prefect batch, Gold, dan stream-publish
@@ -295,7 +329,7 @@ config/           katalog dataset dan konfigurasi streaming
 data/bronze/      parquet lokal
 ```
 
-## 14. Tim
+## 15. Tim
 
 | Nama | Peran |
 | --- | --- |

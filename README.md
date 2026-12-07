@@ -722,7 +722,7 @@ Rincian peran, RACI, dan milestone ada di [`docs/TEAM.pdf`](docs/TEAM.pdf).
 
 ## Langkah berikutnya
 
-Rencana selanjutnya ada di [`docs/laporan.md`](docs/laporan.md) bagian 12.
+Rencana selanjutnya ada di [`docs/laporan.md`](docs/laporan.md) bagian 13.
 
 ## Lisensi
 
