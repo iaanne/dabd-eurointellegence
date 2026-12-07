@@ -25,15 +25,16 @@ menerbitkannya sebagai tabel Iceberg di Garage S3, lalu menyajikannya lewat Trin
 | 13 | Jembatan batch stream ke Bronze, Silver, Gold, dan grafik rekonsiliasi dashboard | [`docs/evidence/2026-11-30-stream-batch-bridge.md`](docs/evidence/2026-11-30-stream-batch-bridge.md) |
 | 14 | Keluaran 10 query Gold di Trino, jumlah baris dan tiga contoh per query (F-10 SQL) | [`docs/evidence/2026-11-30-gold-10-queries.md`](docs/evidence/2026-11-30-gold-10-queries.md) |
 | 15 | Backfill idempoten, dua eksperimen MLflow, artefak model, dan prediksi dengan payload rusak (F-03, F-11, F-12) | [`docs/evidence/2026-11-30-ml-and-backfill.md`](docs/evidence/2026-11-30-ml-and-backfill.md) |
+| 16 | Gold untuk DE dan NL, perbaikan dedup Bronze lintas negara, dan model day-ahead 24 jam (F-06, F-11, F-12) | [`docs/evidence/2026-12-07-nl-gold-day-ahead.md`](docs/evidence/2026-12-07-nl-gold-day-ahead.md) |
 
-Tabel Bronze di namespace `bronze` (snapshot 29 November 2026):
+Tabel Bronze di namespace `bronze` (snapshot 7 Desember 2026):
 
 | Tabel | Isi | Baris saat ini |
 | --- | --- | --- |
-| `bronze.energy_charts_public_power` | Pembangkitan per jenis di Jerman | 54.432 |
-| `bronze.energy_charts_price` | Harga DE-LU | 2.592 |
-| `bronze.open_meteo_weather_hourly` | Cuaca Berlin per jam | 2.592 |
-| `bronze.entsoe_actual_load` | Beban aktual DE-LU dari ENTSO-E | 2.496 |
+| `bronze.energy_charts_public_power` | Pembangkitan per jenis, DE dan NL | 100.128 |
+| `bronze.energy_charts_price` | Harga DE-LU dan NL | 5.472 |
+| `bronze.open_meteo_weather_hourly` | Cuaca Berlin dan Amsterdam per jam | 5.472 |
+| `bronze.entsoe_actual_load` | Beban aktual DE dan NL dari ENTSO-E | 5.568 |
 | `bronze.entsoe_actual_load_stream` | Hasil stream-publish DE_LU | 707 |
 
 Jumlah baris bergerak mengikuti rentang yang di-ingest. Silver tersedia lewat
@@ -140,9 +141,9 @@ butuh sekitar 30 sampai 60 detik pada start pertama.
 make demo
 ```
 
-Empat dataset: `public_power` Jerman, `price` DE-LU, cuaca Berlin, dan beban
-aktual DE-LU dari ENTSO-E. Bila token ENTSO-E belum aktif, jalankan tiga dataset
-pertama saja:
+Empat dataset batch: `public_power` DE dan NL, `price` DE-LU dan NL, cuaca
+Berlin dan Amsterdam, serta beban aktual DE dan NL dari ENTSO-E. Bila token
+ENTSO-E belum aktif, jalankan tiga dataset pertama saja:
 
 ```bash
 make demo-power demo-price demo-weather
@@ -299,7 +300,7 @@ monitoring-up
 adalah `uv sync --extra dev` lalu `uv run pytest`.
 
 `uv run pytest` adalah satu perintah tes yang dipakai `make test`, jadi hasilnya
-sama. Hasil `make test` saat ini: 161 tes lulus.
+sama. Hasil `make test` saat ini: 168 tes lulus.
 
 ## Stack container
 

@@ -209,6 +209,41 @@ WHERE p.country = '{country}'
 ORDER BY p.timestamp_utc
 """.strip(),
     ),
+    "load_forecast_day_ahead_vs_actual": GoldQuery(
+        name="load_forecast_day_ahead_vs_actual",
+        description="Perbandingan prediksi model 24 jam vs beban aktual.",
+        sql="""
+WITH ranked_versions AS (
+    SELECT
+        p.model_version,
+        MAX(p.predicted_at) AS last_predicted_at
+    FROM iceberg.gold.ml_load_predictions_day_ahead AS p
+    WHERE p.country = '{country}'
+    GROUP BY p.model_version
+),
+latest_version AS (
+    SELECT model_version
+    FROM ranked_versions
+    ORDER BY last_predicted_at DESC, model_version DESC
+    LIMIT 1
+)
+SELECT
+    p.timestamp_utc,
+    p.country,
+    p.model_version,
+    p.horizon_h,
+    p.predicted_load_mw,
+    p.actual_load_mw,
+    ABS(p.predicted_load_mw - p.actual_load_mw) AS abs_error_mw,
+    p.error_status,
+    p.predicted_at
+FROM iceberg.gold.ml_load_predictions_day_ahead AS p
+JOIN latest_version ON p.model_version = latest_version.model_version
+WHERE p.country = '{country}'
+  AND DATE(p.timestamp_utc) BETWEEN DATE '{start_date}' AND DATE '{end_date}'
+ORDER BY p.timestamp_utc
+""".strip(),
+    ),
     "gold_mart_freshness": GoldQuery(
         name="gold_mart_freshness",
         description="Indikator freshness dan jumlah baris seluruh tabel Gold.",

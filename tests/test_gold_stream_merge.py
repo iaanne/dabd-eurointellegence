@@ -46,14 +46,15 @@ def test_baris_unik_dari_kedua_sumber_dipertahankan() -> None:
     assert list(merged["value"]) == [100.0, 200.0]
 
 
-def test_negara_lain_dari_stream_dibuang() -> None:
+def test_negara_lain_dari_stream_dipertahankan() -> None:
     batch = frame(100.0, "2026-11-16T10:00:00Z")
-    stream = frame(200.0, "2026-11-16T10:15:00Z", country="nl")
+    stream = frame(200.0, "2026-11-16T10:15:00Z", country="NL")
 
     merged = merge_actual_load(batch, stream)
 
-    assert len(merged) == 1
-    assert merged.loc[0, "value"] == 100.0
+    assert len(merged) == 2
+    assert set(merged["country"]) == {"de", "nl"}
+    assert merged.loc[merged["country"] == "nl", "value"].iloc[0] == 200.0
 
 
 def test_series_kosong_disamakan_menjadi_satu() -> None:

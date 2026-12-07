@@ -45,6 +45,12 @@ train-ml:
 predict-ml:
 	uv run --extra iceberg eurogrid predict-ml
 
+train-day-ahead:
+	uv run --extra iceberg eurogrid train-day-ahead
+
+predict-day-ahead:
+	uv run --extra iceberg eurogrid predict-day-ahead
+
 sync-bronze:
 	uv run eurogrid sync-bronze
 

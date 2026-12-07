@@ -20,6 +20,7 @@ from eurogrid.dashboard.queries import (
     BIDDING_ZONES,
     COUNTRIES,
     TIMEZONES,
+    ZONES_BY_COUNTRY,
     DashboardFilters,
     average_price,
     average_renewable_share,
@@ -53,6 +54,7 @@ BUSINESS_CARDS = (
     "peak_load",
     "price",
     "forecast",
+    "forecast_day_ahead",
     "reconciliation",
 )
 
@@ -254,7 +256,7 @@ def reconciliation_figure(frame: pd.DataFrame, timezone_name: str):
     return fig
 
 
-def forecast_figure(frame: pd.DataFrame, timezone_name: str):
+def forecast_figure(frame: pd.DataFrame, timezone_name: str, *, title: str = "Prediksi versus beban aktual"):
     if not _has(
         frame, "timestamp_utc", "predicted_load_mw", "actual_load_mw"
     ):
@@ -281,7 +283,7 @@ def forecast_figure(frame: pd.DataFrame, timezone_name: str):
         y="beban_mw",
         color="seri",
         labels={"timestamp_utc": f"Waktu ({timezone_short(timezone_name)})", "beban_mw": "Beban (MW)", "seri": "Seri"},
-        title="Prediksi versus beban aktual",
+        title=title,
     )
     _time_axis(fig, timezone_name, hourly=True)
     return fig
@@ -363,6 +365,19 @@ def render_dashboard(filters: DashboardFilters, display_timezone: str) -> None:
     else:
         st.plotly_chart(figure)
 
+    st.subheader("Prediksi day-ahead 24 jam")
+    day_ahead = frames.get("forecast_day_ahead", pd.DataFrame())
+    da_error = mean_forecast_error(day_ahead)
+    if da_error is not None:
+        st.caption(f"Rata-rata galat absolut 24 jam: {da_error:,.1f} MW")
+    figure = forecast_figure(
+        day_ahead, display_timezone, title="Prediksi day-ahead versus aktual"
+    )
+    if figure is None:
+        st.info("Belum ada prediksi day-ahead. Jalankan `make predict-day-ahead`.")
+    else:
+        st.plotly_chart(figure)
+
     st.subheader("Freshness tabel Gold")
     freshness = frames.get("freshness", pd.DataFrame())
     if freshness.empty:
@@ -402,13 +417,14 @@ def main() -> None:
         "Negara",
         COUNTRIES,
         format_func=country_label,
-        help="Data Gold saat ini hanya tersedia untuk Jerman.",
+        help="Data Gold tersedia untuk Jerman dan Belanda.",
     )
     bzn = st.sidebar.selectbox(
         "Zona harga",
-        BIDDING_ZONES,
+        ZONES_BY_COUNTRY.get(country, BIDDING_ZONES),
         format_func=zone_label,
-        help="Zona perdagangan listrik. Data saat ini hanya tersedia untuk DE-LU.",
+        key=f"bzn_{country}",
+        help="Zona perdagangan listrik mengikuti negara yang dipilih.",
     )
     display_timezone = st.sidebar.selectbox(
         "Zona waktu grafik",
@@ -418,7 +434,7 @@ def main() -> None:
         help="Filter tanggal tetap memakai tanggal UTC. Pilihan ini hanya mengubah label waktu di grafik.",
     )
     st.sidebar.caption(
-        "Dashboard saat ini hanya memuat data Jerman dan zona DE-LU."
+        "Dashboard memuat data Jerman dan Belanda."
     )
 
     if not isinstance(date_range, tuple) or len(date_range) != 2:

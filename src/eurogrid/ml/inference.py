@@ -219,21 +219,31 @@ def publish_predictions(
     artifact_dir: str | Path = "data/models",
     run_id: str | None = None,
     settings: Settings | None = None,
+    features_table: str = "mart_forecast_features",
+    predictions_table: str = "ml_load_predictions",
+    country: str | None = None,
+    horizon_h: int = 0,
 ) -> dict[str, Any]:
-    """Baca ``gold.mart_forecast_features``, jalankan inference, dan tulis ``gold.ml_load_predictions``."""
+    """Jalankan inference dari tabel fitur dan tulis tabel prediksi Gold."""
     settings = settings or load_settings()
     gold_ns = gold_namespace()
     catalog = build_catalog(settings)
 
-    features_id = f"{gold_ns}.mart_forecast_features"
+    features_id = f"{gold_ns}.{features_table}"
     if not catalog.table_exists(features_id):
         raise RuntimeError(f"Tabel fitur {features_id} belum tersedia. Jalankan publish-gold dulu.")
 
     features_df = catalog.load_table(features_id).scan().to_pandas()
+    if country and "country" in features_df.columns:
+        features_df = features_df[
+            features_df["country"].astype("string").str.lower() == country
+        ].reset_index(drop=True)
     model, model_version = load_latest_model(artifact_dir)
     incoming = run_batch_inference(features_df, model=model, model_version=model_version)
+    if horizon_h and not incoming.empty:
+        incoming["horizon_h"] = horizon_h
 
-    pred_id = f"{gold_ns}.ml_load_predictions"
+    pred_id = f"{gold_ns}.{predictions_table}"
     existing = (
         catalog.load_table(pred_id).scan().to_pandas()
         if catalog.table_exists(pred_id)

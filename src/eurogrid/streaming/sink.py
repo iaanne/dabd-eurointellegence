@@ -7,8 +7,8 @@ membaca Parquet itu dan menerbitkan dua tabel Iceberg:
 * ``silver.entsoe_actual_load_stream`` -- event yang lolos aturan kualitas
   ``entsoe_actual_load`` dan sudah dinormalkan ke kolom batch.
 
-Hanya ``DE_LU`` yang diterbitkan. Berkas parquet kosong atau rusak dilewati agar
-satu berkas gagal tidak menghentikan seluruh run.
+Hanya ``DE_LU`` dan ``NL`` yang diterbitkan. Berkas parquet kosong atau rusak
+dilewati agar satu berkas gagal tidak menghentikan seluruh run.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from eurogrid.lineage import emit_job
 BRONZE_TABLE = "bronze.entsoe_actual_load_stream"
 SILVER_TABLE = "silver.entsoe_actual_load_stream"
 DEFAULT_COUNTRY = "DE_LU"
+PUBLISHED_COUNTRIES = frozenset({"DE_LU", "NL"})
 COUNTRY_NAMES = {"DE_LU": "de", "NL": "nl", "GB": "gb"}
 SERIES_ID = "1"
 
@@ -101,7 +102,7 @@ def to_bronze_frame(frame: pd.DataFrame) -> pd.DataFrame:
 
     work = frame.copy()
     if "country_code" in work.columns:
-        work = work[work["country_code"] == DEFAULT_COUNTRY]
+        work = work[work["country_code"].isin(PUBLISHED_COUNTRIES)]
     if work.empty:
         return pd.DataFrame(columns=[field.name for field in BRONZE_SCHEMA])
 

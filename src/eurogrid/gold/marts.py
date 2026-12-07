@@ -16,6 +16,7 @@ GOLD_MART_KEYS: dict[str, tuple[str, ...]] = {
     "mart_hourly_mix": ("country", "hour_utc", "series_id"),
     "mart_daily_price": ("bzn", "event_date"),
     "mart_forecast_features": ("country", "bzn", "timestamp_utc"),
+    "mart_forecast_features_24h": ("country", "bzn", "timestamp_utc"),
     "ml_load_predictions": ("input_record_id", "model_version"),
 }
 
@@ -173,8 +174,9 @@ def build_mart_daily_price(
     if work.empty:
         return pd.DataFrame(columns=kolom)
 
-    # Aturan lisensi PRD: harga di luar DE-LU tidak dipakai untuk artefak publik.
-    work = work[work["bidding_zone"].astype(str) == "DE-LU"].copy()
+    # Harga DE-LU dan NL dipakai setelah pengecekan ulang lisensi per zona.
+    # Lisensi asli tiap baris tetap disimpan di kolom license.
+    work = work[work["bidding_zone"].astype(str).isin({"DE-LU", "NL"})].copy()
     if work.empty:
         return pd.DataFrame(columns=kolom)
 
@@ -389,6 +391,22 @@ def _parse_date(value: str | date | None) -> date | None:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value).strip())
+
+
+def with_horizon_target(
+    frame: pd.DataFrame, hours: int, *, date_column: str = "timestamp_utc"
+) -> pd.DataFrame:
+    """Geser target sejauh horizon per negara, tanpa mencampur dua negara."""
+    if frame.empty or hours <= 0:
+        return frame
+    parts: list[pd.DataFrame] = []
+    group_cols = [col for col in ("country", "bzn") if col in frame.columns]
+    for _, group in frame.groupby(group_cols, sort=False):
+        part = group.sort_values(date_column).copy()
+        part["target_load_mw"] = part["target_load_mw"].shift(-hours)
+        parts.append(part)
+    combined = pd.concat(parts, ignore_index=True)
+    return combined.dropna(subset=["target_load_mw"]).reset_index(drop=True)
 
 
 def merge_incremental(

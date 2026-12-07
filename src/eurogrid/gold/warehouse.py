@@ -25,6 +25,7 @@ from .marts import (
     build_mart_forecast_features,
     build_mart_hourly_mix,
     merge_incremental,
+    with_horizon_target,
 )
 
 REQUIRED_SILVER_DATASETS: tuple[str, ...] = (
@@ -32,6 +33,12 @@ REQUIRED_SILVER_DATASETS: tuple[str, ...] = (
     "energy_charts_price",
     "open_meteo_weather_hourly",
     "entsoe_actual_load",
+)
+
+# Pasangan negara, zona harga, dan lokasi cuaca yang dibangun ke Gold.
+COUNTRY_CONFIGS: tuple[tuple[str, str, str], ...] = (
+    ("de", "DE-LU", "berlin"),
+    ("nl", "NL", "amsterdam"),
 )
 
 
@@ -174,9 +181,7 @@ def merge_actual_load(
     if "timestamp_utc" in combined.columns:
         combined["timestamp_utc"] = pd.to_datetime(combined["timestamp_utc"], utc=True)
     if "country" in combined.columns:
-        combined = combined[
-            combined["country"].astype("string").str.lower() == "de"
-        ]
+        combined["country"] = combined["country"].astype("string").str.lower()
     if "series_id" in combined.columns:
         combined["series_id"] = (
             combined["series_id"].fillna("1").replace("", "1").astype("string")
@@ -223,12 +228,36 @@ def publish_gold(
         _read_silver_table(catalog, silver_ns, "entsoe_actual_load_stream"),
     )
 
+    feature_frames: list[pd.DataFrame] = []
+    for country, bzn, location in COUNTRY_CONFIGS:
+        if not actual_load.empty and "country" in actual_load.columns:
+            country_load = actual_load[
+                actual_load["country"].astype("string").str.lower() == country
+            ]
+        else:
+            country_load = actual_load
+        feature_frames.append(
+            build_mart_forecast_features(
+                public_power,
+                price,
+                weather,
+                country_load,
+                country=country,
+                bzn=bzn,
+                location=location,
+            )
+        )
+    forecast_features = (
+        pd.concat(feature_frames, ignore_index=True)
+        if feature_frames
+        else pd.DataFrame()
+    )
+
     marts = {
         "mart_hourly_mix": build_mart_hourly_mix(public_power),
         "mart_daily_price": build_mart_daily_price(price),
-        "mart_forecast_features": build_mart_forecast_features(
-            public_power, price, weather, actual_load
-        ),
+        "mart_forecast_features": forecast_features,
+        "mart_forecast_features_24h": with_horizon_target(forecast_features, 24),
     }
 
     results: list[GoldResult] = []

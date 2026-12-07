@@ -82,20 +82,20 @@ def test_load_parquet_melewati_berkas_rusak(tmp_path: Path) -> None:
     assert gagal == 1
 
 
-def test_to_bronze_hanya_de_lu_dan_series_fallback(tmp_path: Path) -> None:
+def test_to_bronze_menyimpan_de_lu_dan_nl() -> None:
     frame = pa.Table.from_pylist(
         [
             row(event_id="de", metadata=[("bidding_zone", "10Y1001A1001A82H")]),
             row(event_id="nl", country_code="NL"),
+            row(event_id="gb", country_code="GB"),
         ],
         schema=SCHEMA,
     ).to_pandas()
 
     bronze = to_bronze_frame(frame)
 
-    assert len(bronze) == 1
-    assert bronze.loc[0, "event_id"] == "de"
-    assert bronze.loc[0, "series_id"] == "1"
+    assert set(bronze["event_id"]) == {"de", "nl"}
+    assert bronze.loc[bronze["event_id"] == "de", "series_id"].iloc[0] == "1"
     assert list(bronze.columns) == [field.name for field in BRONZE_SCHEMA]
 
 

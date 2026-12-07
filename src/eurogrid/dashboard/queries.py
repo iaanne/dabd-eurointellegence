@@ -13,8 +13,9 @@ import pandas as pd
 
 from ..gold.queries import GOLD_QUERIES, render_query, validate_date_range
 
-COUNTRIES = ("de",)
-BIDDING_ZONES = ("DE-LU",)
+COUNTRIES = ("de", "nl")
+BIDDING_ZONES = ("DE-LU", "NL")
+ZONES_BY_COUNTRY = {"de": ("DE-LU",), "nl": ("NL",)}
 TIMEZONES = ("UTC", "Europe/Berlin", "Asia/Jakarta")
 
 TIMEZONE_LABELS = {
@@ -69,6 +70,7 @@ CARDS: dict[str, str] = {
     "peak_load": "daily_peak_load_hours",
     "price": "daily_price_summary",
     "forecast": "load_forecast_vs_actual",
+    "forecast_day_ahead": "load_forecast_day_ahead_vs_actual",
     "reconciliation": "load_source_reconciliation",
     "freshness": "gold_mart_freshness",
 }

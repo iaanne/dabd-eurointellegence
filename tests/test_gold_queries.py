@@ -9,8 +9,8 @@ from eurogrid.gold.queries import GOLD_QUERIES, render_query, validate_date_rang
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_sepuluh_query_gold_terdaftar_dan_ada_di_sql() -> None:
-    assert len(GOLD_QUERIES) == 10
+def test_sebelas_query_gold_terdaftar_dan_ada_di_sql() -> None:
+    assert len(GOLD_QUERIES) == 11
     sql_file = (ROOT / "sql" / "gold_queries.sql").read_text(encoding="utf-8")
     for name in GOLD_QUERIES:
         assert name in sql_file

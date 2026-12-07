@@ -86,11 +86,19 @@ def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
         frame["timestamp_utc"] = pd.to_datetime(frame["timestamp_utc"], utc=True)
 
     if "series_id" in frame.columns:
-        keys = ["series_id", "timestamp_utc"]
+        keys = [
+            key
+            for key in ("country", "bidding_zone", "series_id", "timestamp_utc")
+            if key in frame.columns
+        ]
     elif "variable" in frame.columns:
-        keys = [key for key in ("location", "variable", "timestamp_utc") if key in frame.columns]
+        keys = [
+            key
+            for key in ("country", "location", "variable", "timestamp_utc")
+            if key in frame.columns
+        ]
     else:
-        keys = ["timestamp_utc"]
+        keys = [key for key in ("country", "bidding_zone", "timestamp_utc") if key in frame.columns]
 
     keys = [key for key in keys if key in frame.columns]
     if keys:

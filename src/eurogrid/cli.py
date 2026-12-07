@@ -119,6 +119,9 @@ def _train_ml(args: argparse.Namespace) -> dict[str, Any]:
     catalog = build_catalog(load_settings())
     features_id = f"{gold_namespace()}.mart_forecast_features"
     features_df = catalog.load_table(features_id).scan().to_pandas()
+    features_df = features_df[
+        features_df["country"].astype("string").str.lower() == "de"
+    ].reset_index(drop=True)
     report = run_experiments(
         features_df,
         artifact_dir=args.artifact_dir,
@@ -131,7 +134,53 @@ def _train_ml(args: argparse.Namespace) -> dict[str, Any]:
 def _predict_ml(args: argparse.Namespace) -> dict[str, Any]:
     from .ml.inference import publish_predictions
 
-    return publish_predictions(artifact_dir=args.artifact_dir)
+    return publish_predictions(artifact_dir=args.artifact_dir, country="de")
+
+
+def _train_day_ahead(args: argparse.Namespace) -> dict[str, Any]:
+    from pathlib import Path
+
+    from .bronze.warehouse import build_catalog
+    from .config import load_settings
+    from .gold.warehouse import gold_namespace
+    from .ml.experiment import run_experiments
+
+    catalog = build_catalog(load_settings())
+    table = f"{gold_namespace()}.mart_forecast_features_24h"
+    features_df = catalog.load_table(table).scan().to_pandas()
+    hasil: dict[str, Any] = {}
+    for country in ("de", "nl"):
+        sub = features_df[
+            features_df["country"].astype("string").str.lower() == country
+        ]
+        if sub.empty:
+            continue
+        report = run_experiments(
+            sub.reset_index(drop=True),
+            artifact_dir=Path(args.artifact_dir) / "day_ahead" / country,
+            experiment_name="eurogrid-load-dayahead",
+            test_ratio=args.test_ratio,
+            seed=args.seed,
+        )
+        hasil[country] = report.to_dict()
+    return hasil
+
+
+def _predict_day_ahead(args: argparse.Namespace) -> dict[str, Any]:
+    from pathlib import Path
+
+    from .ml.inference import publish_predictions
+
+    hasil: dict[str, Any] = {}
+    for country in ("de", "nl"):
+        hasil[country] = publish_predictions(
+            artifact_dir=Path(args.artifact_dir) / "day_ahead" / country,
+            features_table="mart_forecast_features_24h",
+            predictions_table="ml_load_predictions_day_ahead",
+            country=country,
+            horizon_h=24,
+        )
+    return hasil
 
 
 def _gold_query(args: argparse.Namespace) -> int | None:
@@ -374,6 +423,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     pml.add_argument("--artifact-dir", default="data/models")
     pml.set_defaults(handler=_predict_ml)
+
+    tda = sub.add_parser(
+        "train-day-ahead",
+        help="Latih model beban 24 jam per negara dari mart fitur horizon 24 jam.",
+    )
+    tda.add_argument("--artifact-dir", default="data/models")
+    tda.add_argument("--test-ratio", type=float, default=0.2)
+    tda.add_argument("--seed", type=int, default=42)
+    tda.set_defaults(handler=_train_day_ahead)
+
+    pda = sub.add_parser(
+        "predict-day-ahead",
+        help="Jalankan inference 24 jam ke gold.ml_load_predictions_day_ahead.",
+    )
+    pda.add_argument("--artifact-dir", default="data/models")
+    pda.set_defaults(handler=_predict_day_ahead)
 
     gq = sub.add_parser(
         "gold-query",
