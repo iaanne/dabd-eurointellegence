@@ -316,7 +316,7 @@ Seluruh bukti ada di `docs/evidence/`.
 | 1 | Tambah prakiraan cuaca historis untuk model 24 jam | Jim | Model 24 jam memakai cuaca prakiraan |
 | 2 | Buat kurva galat t+1 sampai t+24 | Jim | MAE dilaporkan per horizon |
 | 3 | Menjadikan Metabase opsional agar hemat memori saat demo | Ian | Service Metabase punya profil terpisah |
-| 4 | Menambah cakupan GB di Silver dan Gold | El | Filter negara memuat GB |
+| 4 | Mencari sumber data GB alternatif (Elexon atau NESO) | El | Sumber dan lisensi GB jelas |
 | 5 | Menyiapkan narasi demo singkat untuk setiap bagian | Tim | Naskah demo siap |
 
 ## 14. Struktur repositori
