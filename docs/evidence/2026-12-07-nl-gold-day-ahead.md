@@ -103,4 +103,7 @@ negara yang dipilih. Bagian "Prediksi day-ahead 24 jam" menampilkan prediksi
 - Baru horizon 24 jam. Kurva galat untuk t+1 sampai t+24 belum dibuat.
 - Model 1 jam tetap khusus DE. NL baru punya model day-ahead.
 - Harga NL 21 November tidak ada di sumber.
-- GB tidak dimasukkan.
+- GB tidak dimasukkan. ENTSO-E mengembalikan "No matching data" untuk beban,
+  pembangkitan, dan harga GB. Data GB yang ada di parquet stream adalah fallback
+  simulasi (metadata `simulated=true`), bukan data nyata, sehingga tidak layak
+  masuk Gold.

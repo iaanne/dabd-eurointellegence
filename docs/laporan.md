@@ -305,6 +305,9 @@ Seluruh bukti ada di `docs/evidence/`.
   teramati. Prakiraan cuaca untuk jam target belum dipakai.
 - Baru horizon 24 jam. Kurva galat t+1 sampai t+24 belum dibuat.
 - Model 1 jam tetap khusus DE. NL baru punya model day-ahead.
+- GB tidak dimasukkan karena ENTSO-E tidak menyediakan beban, pembangkitan, dan
+  harga GB. Semua permintaan mengembalikan "No matching data", sedangkan data GB
+  di stream adalah fallback simulasi, bukan data nyata.
 
 ## 13. Rencana berikutnya
 
