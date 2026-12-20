@@ -8,7 +8,12 @@ import pandas as pd
 import pytest
 
 from eurogrid.ml.experiment import run_experiments, time_based_split
-from eurogrid.ml.inference import load_latest_model, run_batch_inference
+from eurogrid.ml.inference import (
+    load_latest_model,
+    prepare_day_ahead_inputs,
+    run_batch_inference,
+    shift_predictions_to_target,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +98,55 @@ def test_batch_inference_tandai_payload_rusak(tmp_path: Path) -> None:
     assert preds["error_status"].iloc[2].startswith("MALFORMED_INPUT:")
     assert pd.isna(preds["predicted_load_mw"].iloc[2])
     assert preds["model_version"].nunique() == 1
+
+
+def test_day_ahead_inputs_menyiapkan_hari_target_tanpa_aktual() -> None:
+    features = _sample_features(24)
+    features["timestamp_utc"] = pd.date_range(
+        "2026-12-20T00:00:00Z", periods=24, freq="h"
+    )
+
+    prepared = prepare_day_ahead_inputs(
+        features,
+        target_date="2026-12-21",
+        country="de",
+    )
+
+    assert len(prepared) == 24
+    assert prepared["timestamp_utc"].iloc[0] == pd.Timestamp("2026-12-20T00:00:00Z")
+    assert prepared["timestamp_utc"].iloc[-1] == pd.Timestamp("2026-12-20T23:00:00Z")
+    assert prepared["target_load_mw"].isna().all()
+
+
+def test_day_ahead_inputs_menolak_hari_keputusan_tidak_lengkap() -> None:
+    features = _sample_features(23)
+    features["timestamp_utc"] = pd.date_range(
+        "2026-12-20T00:00:00Z", periods=23, freq="h"
+    )
+
+    with pytest.raises(ValueError, match="24 jam berurutan"):
+        prepare_day_ahead_inputs(
+            features,
+            target_date="2026-12-21",
+            country="de",
+        )
+
+
+def test_day_ahead_predictions_bergeser_ke_timestamp_target() -> None:
+    predictions = pd.DataFrame(
+        {
+            "input_record_id": ["decision-id"],
+            "timestamp_utc": pd.to_datetime(["2026-12-20T23:00:00Z"], utc=True),
+            "country": ["de"],
+            "bzn": ["DE-LU"],
+        }
+    )
+
+    shifted = shift_predictions_to_target(predictions, horizon_h=24)
+
+    assert shifted["timestamp_utc"].iloc[0] == pd.Timestamp("2026-12-21T23:00:00Z")
+    assert shifted["input_record_id"].iloc[0] != "decision-id"
+    assert shifted["horizon_h"].iloc[0] == 24
 
 
 def test_load_latest_model_verifikasi_checksum(tmp_path: Path) -> None:

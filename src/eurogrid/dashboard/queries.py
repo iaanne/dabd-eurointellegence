@@ -176,6 +176,28 @@ def mean_forecast_error(frame: pd.DataFrame | None) -> float | None:
     return float(values.mean()) if not values.empty else None
 
 
+def forecast_plot_data(frame: pd.DataFrame | None) -> pd.DataFrame:
+    """Siapkan prediksi aktual maupun future untuk grafik."""
+    columns = ["timestamp_utc", "seri", "beban_mw"]
+    required = {"timestamp_utc", "predicted_load_mw", "actual_load_mw"}
+    if frame is None or frame.empty or not required.issubset(frame.columns):
+        return pd.DataFrame(columns=columns)
+
+    data = frame.dropna(subset=["timestamp_utc", "predicted_load_mw"])
+    if data.empty:
+        return pd.DataFrame(columns=columns)
+    tidy = data.melt(
+        id_vars="timestamp_utc",
+        value_vars=["predicted_load_mw", "actual_load_mw"],
+        var_name="seri",
+        value_name="beban_mw",
+    ).dropna(subset=["beban_mw"])
+    tidy["seri"] = tidy["seri"].map(
+        {"predicted_load_mw": "prediksi", "actual_load_mw": "aktual"}
+    )
+    return tidy
+
+
 def mean_reconciliation_diff_mw(frame: pd.DataFrame | None) -> float | None:
     """Rata-rata selisih absolut beban Energy-Charts terhadap ENTSO-E dalam MW."""
     values = _numeric(frame, "diff_mw").abs()

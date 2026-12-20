@@ -13,6 +13,7 @@ from eurogrid.dashboard.queries import (
     build_queries,
     country_label,
     default_filters,
+    forecast_plot_data,
     latest_event_date_query,
     mean_forecast_error,
     mean_reconciliation_diff_mw,
@@ -137,3 +138,28 @@ def test_kpi_rekonsiliasi_dihitung_dari_kolom_yang_benar() -> None:
     assert mean_reconciliation_diff_mw(frame) == pytest.approx(200.0)
     assert mean_reconciliation_diff_pct(frame) == pytest.approx(3.0)
     assert reconciliation_overlap_hours(frame) == 2
+
+
+def test_grafik_forecast_menampilkan_prediksi_belum_ada_aktual() -> None:
+    frame = pd.DataFrame(
+        {
+            "timestamp_utc": pd.to_datetime(
+                ["2026-12-20T23:00:00Z", "2026-12-21T00:00:00Z"],
+                utc=True,
+            ),
+            "predicted_load_mw": [52000.0, 53000.0],
+            "actual_load_mw": [51500.0, None],
+        }
+    )
+
+    plot_data = forecast_plot_data(frame)
+
+    assert len(plot_data) == 3
+    assert (
+        plot_data.loc[
+            (plot_data["timestamp_utc"] == pd.Timestamp("2026-12-21T00:00:00Z"))
+            & (plot_data["seri"] == "prediksi"),
+            "beban_mw",
+        ].iloc[0]
+        == 53000.0
+    )

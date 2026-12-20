@@ -38,8 +38,8 @@ deployments:
 
   - name: production
     description: >-
-      Bangun tiga mart Gold dan jalankan batch inference ML. Tidak punya jadwal
-      sendiri: dipicu oleh flow Silver setelah quality gate lolos.
+      Bangun mart Gold, batch inference, dan ramalan day-ahead. Tidak punya
+      jadwal sendiri: dipicu oleh flow Silver setelah quality gate lolos.
     entrypoint: flows/gold_daily.py:gold_daily
     tags:
       - gold
@@ -49,6 +49,7 @@ deployments:
       start_date: null
       end_date: null
       run_ml: true
+      target_date: null
     work_pool:
       name: eurogrid-pool
 

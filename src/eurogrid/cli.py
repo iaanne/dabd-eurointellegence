@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
 
 import httpx
@@ -138,49 +139,25 @@ def _predict_ml(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _train_day_ahead(args: argparse.Namespace) -> dict[str, Any]:
-    from pathlib import Path
+    from .ml.day_ahead import train_day_ahead_models
 
-    from .bronze.warehouse import build_catalog
-    from .config import load_settings
-    from .gold.warehouse import gold_namespace
-    from .ml.experiment import run_experiments
-
-    catalog = build_catalog(load_settings())
-    table = f"{gold_namespace()}.mart_forecast_features_24h"
-    features_df = catalog.load_table(table).scan().to_pandas()
-    hasil: dict[str, Any] = {}
-    for country in ("de", "nl"):
-        sub = features_df[
-            features_df["country"].astype("string").str.lower() == country
-        ]
-        if sub.empty:
-            continue
-        report = run_experiments(
-            sub.reset_index(drop=True),
-            artifact_dir=Path(args.artifact_dir) / "day_ahead" / country,
-            experiment_name="eurogrid-load-dayahead",
-            test_ratio=args.test_ratio,
-            seed=args.seed,
-        )
-        hasil[country] = report.to_dict()
-    return hasil
+    return train_day_ahead_models(
+        artifact_dir=args.artifact_dir,
+        test_ratio=args.test_ratio,
+        seed=args.seed,
+    )
 
 
 def _predict_day_ahead(args: argparse.Namespace) -> dict[str, Any]:
-    from pathlib import Path
+    from .ml.day_ahead import predict_day_ahead
 
-    from .ml.inference import publish_predictions
-
-    hasil: dict[str, Any] = {}
-    for country in ("de", "nl"):
-        hasil[country] = publish_predictions(
-            artifact_dir=Path(args.artifact_dir) / "day_ahead" / country,
-            features_table="mart_forecast_features_24h",
-            predictions_table="ml_load_predictions_day_ahead",
-            country=country,
-            horizon_h=24,
-        )
-    return hasil
+    target_date = args.target_date or (
+        datetime.now(timezone.utc).date() + timedelta(days=1)
+    ).isoformat()
+    return predict_day_ahead(
+        target_date=target_date,
+        artifact_dir=args.artifact_dir,
+    )
 
 
 def _gold_query(args: argparse.Namespace) -> int | None:
@@ -435,9 +412,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pda = sub.add_parser(
         "predict-day-ahead",
-        help="Jalankan inference 24 jam ke gold.ml_load_predictions_day_ahead.",
+        help="Evaluasi historis dan hasilkan ramalan beban untuk 24 jam target.",
     )
     pda.add_argument("--artifact-dir", default="data/models")
+    pda.add_argument(
+        "--target-date",
+        help="Tanggal target UTC (bawaan: besok).",
+    )
     pda.set_defaults(handler=_predict_day_ahead)
 
     gq = sub.add_parser(

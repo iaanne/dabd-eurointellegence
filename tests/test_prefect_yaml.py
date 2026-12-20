@@ -64,6 +64,7 @@ def test_deployment_gold_daily_tanpa_jadwal_sendiri() -> None:
 
     assert deployment["name"] == "production"
     assert deployment["work_pool"]["name"] == "eurogrid-pool"
+    assert deployment["parameters"]["target_date"] is None
     assert not deployment.get("schedules")
 
 

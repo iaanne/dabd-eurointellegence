@@ -1,4 +1,4 @@
-"""Flow harian dan backfill yang membangun lapisan Gold dan menjalankan batch inference.
+"""Flow harian dan backfill yang membangun Gold dan menjalankan prakiraan ML.
 
 Dipicu otomatis oleh ``silver-daily`` bila tidak ada dataset Silver yang berstatus
 ``blocked``. Dapat juga dijalankan manual dengan parameter ``start_date`` dan
@@ -7,6 +7,7 @@ Dipicu otomatis oleh ``silver-daily`` bila tidak ada dataset Silver yang berstat
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from prefect import flow, task
@@ -74,22 +75,45 @@ def batch_inference_task() -> dict[str, Any]:
     return summary
 
 
+@task(
+    name="day-ahead-forecast",
+    retries=1,
+    retry_delay_seconds=[30],
+    timeout_seconds=TASK_TIMEOUT_SECONDS,
+    log_prints=True,
+)
+def day_ahead_forecast_task(target_date: str) -> dict[str, Any]:
+    from pathlib import Path
+
+    from eurogrid.config import load_settings
+    from eurogrid.ml.day_ahead import run_day_ahead_pipeline
+
+    artifact_dir = Path(load_settings().data_dir) / "models"
+    result = run_day_ahead_pipeline(
+        target_date=target_date,
+        artifact_dir=artifact_dir,
+    )
+    print(f"Ramalan day-ahead untuk {target_date} selesai.")
+    return result
+
+
 @flow(name="gold-daily", log_prints=True)
 def gold_daily(
     start_date: str | None = None,
     end_date: str | None = None,
     run_ml: bool = True,
+    target_date: str | None = None,
 ) -> dict[str, Any]:
-    """Bangun tiga mart Gold dan jalankan batch inference bila diaktifkan."""
+    """Bangun mart Gold dan jalankan inferensi ML bila diaktifkan."""
     configure_json_logging(SERVICE, run_id=flow_run_id())
     marts = publish_gold_task(start_date=start_date, end_date=end_date)
     ml_summary: dict[str, Any] | None = None
+    day_ahead_summary: dict[str, Any] | None = None
     if run_ml:
         ml_summary = batch_inference_task()
-    return {
-        "marts": marts,
-        "ml": ml_summary,
-    }
+        target = target_date or datetime.now(timezone.utc).date().isoformat()
+        day_ahead_summary = day_ahead_forecast_task(target)
+    return {"marts": marts, "ml": ml_summary, "day_ahead": day_ahead_summary}
 
 
 if __name__ == "__main__":

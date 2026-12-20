@@ -27,6 +27,7 @@ from eurogrid.dashboard.queries import (
     build_queries,
     country_label,
     default_filters,
+    forecast_plot_data,
     latest_event_date_query,
     mean_forecast_error,
     mean_reconciliation_diff_mw,
@@ -257,25 +258,13 @@ def reconciliation_figure(frame: pd.DataFrame, timezone_name: str):
 
 
 def forecast_figure(frame: pd.DataFrame, timezone_name: str, *, title: str = "Prediksi versus beban aktual"):
-    if not _has(
-        frame, "timestamp_utc", "predicted_load_mw", "actual_load_mw"
-    ):
+    tidy = forecast_plot_data(frame)
+    if tidy.empty:
         return None
-    data = _display_frame(
-        frame.dropna(subset=["timestamp_utc", "predicted_load_mw", "actual_load_mw"]),
+    tidy = _display_frame(
+        tidy,
         timezone_name,
         ("timestamp_utc",),
-    )
-    if data.empty:
-        return None
-    tidy = data.melt(
-        id_vars="timestamp_utc",
-        value_vars=["predicted_load_mw", "actual_load_mw"],
-        var_name="seri",
-        value_name="beban_mw",
-    )
-    tidy["seri"] = tidy["seri"].map(
-        {"predicted_load_mw": "prediksi", "actual_load_mw": "aktual"}
     )
     fig = px.line(
         tidy.sort_values("timestamp_utc"),

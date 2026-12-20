@@ -202,6 +202,25 @@ make predict-ml
 `predict-ml` menulis tabel `gold.ml_load_predictions`, yang dipakai grafik
 prediksi di dashboard dan endpoint `/v1/predictions`.
 
+Prakiraan day-ahead 24 jam untuk Jerman dan Belanda memakai model terpisah:
+
+```powershell
+uv run --extra iceberg eurogrid train-day-ahead
+uv run --extra iceberg eurogrid predict-day-ahead --target-date 2026-12-21
+```
+
+Tabel `gold.mart_forecast_features` harus memiliki 24 fitur berurutan pada hari
+UTC sebelum tanggal target. `predict-day-ahead` menyimpan evaluasi historis dan
+prediksi ke depan di `gold.ml_load_predictions_day_ahead`; aktual untuk titik
+masa depan tetap kosong sampai datanya tersedia. Fitur cuaca saat ini adalah
+observasi pada hari keputusan, bukan ramalan cuaca untuk hari target.
+
+Flow `gold-daily` menjalankan pelatihan dan prakiraan day-ahead otomatis setelah
+Silver lolos quality gate. Pada deployment terjadwal, tanggal target bawaan
+adalah tanggal UTC saat flow berjalan. Setelah mengubah kode,
+daftarkan ulang deployment dengan
+`docker compose exec prefect-worker prefect deploy --all --prefect-file /app/prefect.yaml`.
+
 ### 8. Streaming opsional
 
 ```bash

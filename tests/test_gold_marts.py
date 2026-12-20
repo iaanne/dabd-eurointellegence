@@ -152,6 +152,33 @@ def test_backfill_idempoten_dua_kali_sama() -> None:
     assert run_2.loc[run_2["event_date"] == date(2026, 11, 6), "avg_price_eur_mwh"].iloc[0] == 65.0
 
 
+def test_merge_incremental_menyamakan_event_date_timestamp_dan_date() -> None:
+    existing = pd.DataFrame(
+        {
+            "event_date": [pd.Timestamp("2026-11-06")],
+            "bzn": ["DE-LU"],
+            "avg_price_eur_mwh": [60.0],
+        }
+    )
+    incoming = pd.DataFrame(
+        {
+            "event_date": [date(2026, 11, 6)],
+            "bzn": ["DE-LU"],
+            "avg_price_eur_mwh": [65.0],
+        }
+    )
+
+    merged = merge_incremental(
+        existing,
+        incoming,
+        business_key=GOLD_MART_KEYS["mart_daily_price"],
+    )
+
+    assert len(merged) == 1
+    assert merged["event_date"].iloc[0] == date(2026, 11, 6)
+    assert merged["avg_price_eur_mwh"].iloc[0] == 65.0
+
+
 class _FakeScan:
     def __init__(self, frame: pd.DataFrame) -> None:
         self._frame = frame

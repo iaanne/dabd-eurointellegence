@@ -18,6 +18,12 @@ GOLD_MART_KEYS: dict[str, tuple[str, ...]] = {
     "mart_forecast_features": ("country", "bzn", "timestamp_utc"),
     "mart_forecast_features_24h": ("country", "bzn", "timestamp_utc"),
     "ml_load_predictions": ("input_record_id", "model_version"),
+    "ml_load_predictions_day_ahead": (
+        "country",
+        "bzn",
+        "timestamp_utc",
+        "model_version",
+    ),
 }
 
 _RENEWABLE_SERIES = frozenset(
@@ -427,8 +433,10 @@ def merge_incremental(
     end_d = _parse_date(end_date)
 
     inc = incoming.copy()
+    if date_column in inc.columns:
+        inc[date_column] = pd.to_datetime(inc[date_column]).dt.date
     if not inc.empty and date_column in inc.columns and (start_d or end_d):
-        inc_dates = pd.to_datetime(inc[date_column]).dt.date
+        inc_dates = inc[date_column]
         mask = pd.Series(True, index=inc.index)
         if start_d is not None:
             mask &= inc_dates >= start_d
@@ -444,8 +452,12 @@ def merge_incremental(
         )
 
     keep_existing = existing.copy()
+    if date_column in keep_existing.columns:
+        keep_existing[date_column] = pd.to_datetime(
+            keep_existing[date_column]
+        ).dt.date
     if date_column in keep_existing.columns and (start_d or end_d):
-        ex_dates = pd.to_datetime(keep_existing[date_column]).dt.date
+        ex_dates = keep_existing[date_column]
         in_window = pd.Series(True, index=keep_existing.index)
         if start_d is not None:
             in_window &= ex_dates >= start_d

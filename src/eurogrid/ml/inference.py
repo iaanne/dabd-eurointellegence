@@ -6,7 +6,7 @@ import hashlib
 import json
 import pickle
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -155,6 +155,59 @@ def run_batch_inference(
     return result
 
 
+def prepare_day_ahead_inputs(
+    features_df: pd.DataFrame,
+    *,
+    target_date: str | date,
+    country: str,
+) -> pd.DataFrame:
+    """Ambil fitur satu hari keputusan untuk meramal hari target, tanpa target aktual."""
+    target_day = (
+        date.fromisoformat(target_date) if isinstance(target_date, str) else target_date
+    )
+    decision_day = target_day - timedelta(days=1)
+    if "timestamp_utc" not in features_df or "country" not in features_df:
+        raise ValueError("Tabel fitur harus memiliki kolom timestamp_utc dan country.")
+
+    timestamps = pd.to_datetime(features_df["timestamp_utc"], utc=True, errors="coerce")
+    utc_dates = timestamps.dt.date
+    countries = features_df["country"].astype("string").str.lower()
+    selected = features_df.loc[
+        (utc_dates == decision_day) & (countries == country.lower())
+    ].copy()
+    selected["timestamp_utc"] = timestamps.loc[selected.index]
+    selected = selected.sort_values("timestamp_utc", ignore_index=True)
+
+    decision_start = pd.Timestamp(datetime.combine(decision_day, time.min), tz="UTC")
+    expected = pd.date_range(decision_start, periods=24, freq="h")
+    actual = pd.DatetimeIndex(selected["timestamp_utc"])
+    if not actual.equals(expected):
+        raise ValueError(
+            f"Fitur untuk {country.upper()} pada {decision_day} harus memiliki "
+            f"24 jam berurutan; ditemukan {len(actual)} baris."
+        )
+
+    selected[TARGET_COLUMN] = np.nan
+    return selected
+
+
+def shift_predictions_to_target(
+    predictions: pd.DataFrame, horizon_h: int
+) -> pd.DataFrame:
+    if horizon_h <= 0 or predictions.empty:
+        return predictions
+    result = predictions.copy()
+    result["timestamp_utc"] = result["timestamp_utc"] + pd.Timedelta(hours=horizon_h)
+    result["input_record_id"] = [
+        _record_id(country, bzn, timestamp.isoformat())
+        for country, bzn, timestamp in result[
+            ["country", "bzn", "timestamp_utc"]
+        ].itertuples(index=False, name=None)
+    ]
+    result["horizon_h"] = horizon_h
+    return result
+
+
 def load_latest_model(artifact_dir: str | Path = "data/models") -> tuple[Any, str]:
     """Muat model terbaik terbaru dan verifikasi checksum SHA-256 sebelum pickle.load.
 
@@ -223,6 +276,7 @@ def publish_predictions(
     predictions_table: str = "ml_load_predictions",
     country: str | None = None,
     horizon_h: int = 0,
+    target_date: str | date | None = None,
 ) -> dict[str, Any]:
     """Jalankan inference dari tabel fitur dan tulis tabel prediksi Gold."""
     settings = settings or load_settings()
@@ -238,10 +292,17 @@ def publish_predictions(
         features_df = features_df[
             features_df["country"].astype("string").str.lower() == country
         ].reset_index(drop=True)
+    if target_date is not None:
+        if not country:
+            raise ValueError("country wajib diisi untuk prediksi day-ahead.")
+        features_df = prepare_day_ahead_inputs(
+            features_df,
+            target_date=target_date,
+            country=country,
+        )
     model, model_version = load_latest_model(artifact_dir)
     incoming = run_batch_inference(features_df, model=model, model_version=model_version)
-    if horizon_h and not incoming.empty:
-        incoming["horizon_h"] = horizon_h
+    incoming = shift_predictions_to_target(incoming, horizon_h)
 
     pred_id = f"{gold_ns}.{predictions_table}"
     existing = (
@@ -252,7 +313,9 @@ def publish_predictions(
     merged = merge_incremental(
         existing,
         incoming,
-        business_key=GOLD_MART_KEYS["ml_load_predictions"],
+        business_key=GOLD_MART_KEYS.get(
+            predictions_table, GOLD_MART_KEYS["ml_load_predictions"]
+        ),
     )
     write_gold_table(catalog, pred_id, merged)
 
