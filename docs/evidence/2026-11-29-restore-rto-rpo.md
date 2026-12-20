@@ -110,9 +110,13 @@ Silver hasil restore tanpa menggandakan baris.
 
 ## Keterbatasan
 
-- Redpanda dan offset consumer tidak termasuk backup. Bila volume broker hilang,
-  offset dan data stream harus dibangun ulang dari sumber.
-- State alert, Prometheus, Grafana, dan Marquez tidak termasuk backup.
+- Pada uji 29 November 2026, Redpanda dan offset consumer tidak termasuk backup.
+  Kode `scripts/backup.sh` sekarang mengarsipkan volume `redpanda-data`, tetapi
+  uji restore destruktif ulang untuk volume itu belum dilakukan.
+- Pada uji 29 November 2026, state alert, Prometheus, Grafana, dan Marquez tidak
+  termasuk backup. Kode sekarang mengarsipkan `prometheus-data`,
+  `grafana-data`, `alertmanager-data`, `alerts-data`, dan `marquez.dump`.
+  Kembali, uji destruktif khusus komponen tambahan itu belum dijalankan.
 - Dashboard dan API tidak menyimpan state, jadi cukup dinyalakan ulang.
 - RPO diukur pada snapshot tanpa penulisan baru setelah backup. Uji dengan
   penulisan aktif belum dilakukan.

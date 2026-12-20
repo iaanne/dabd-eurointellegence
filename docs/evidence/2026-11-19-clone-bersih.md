@@ -144,3 +144,9 @@ uv sync --extra dev: berhasil
 Angka 161 sudah mencakup tes dashboard, API, autentikasi, konsolidasi stream,
 sink Iceberg, healthcheck, dan restore. Dokumen sebelumnya yang menyebut 112
 berlaku untuk branch `nad` sebelum branch ini digabung.
+
+## Pembaruan 19 Desember 2026
+
+Clone bersih `main` pada commit `66cb853` lulus 168 tes. Bukti lengkap ada di
+`docs/evidence/2026-12-19-clone-bersih-main.md`. Angka 161 di atas berlaku untuk
+commit `30edef0`, bukan untuk `main` sekarang.
