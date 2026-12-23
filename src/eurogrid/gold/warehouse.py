@@ -106,14 +106,20 @@ def _looks_like_date_series(series: pd.Series) -> bool:
     return isinstance(first, date)
 
 
-def write_gold_table(catalog, identifier: str, frame: pd.DataFrame) -> tuple[bool, str | None]:
+def write_gold_table(
+    catalog,
+    identifier: str,
+    frame: pd.DataFrame,
+    *,
+    rebuild: bool = False,
+) -> tuple[bool, str | None]:
     """Tulis atau timpa tabel Gold di katalog Iceberg."""
     arrow_table = to_gold_arrow(frame)
     created = False
     if catalog.table_exists(identifier):
         table = catalog.load_table(identifier)
         existing_columns = [field.name for field in table.schema().fields]
-        if existing_columns != arrow_table.column_names:
+        if rebuild or existing_columns != arrow_table.column_names:
             catalog.drop_table(identifier)
             table = catalog.create_table(identifier, schema=arrow_table.schema)
             created = True
@@ -125,6 +131,20 @@ def write_gold_table(catalog, identifier: str, frame: pd.DataFrame) -> tuple[boo
         created = True
         table.append(arrow_table)
     return created, table.location()
+
+
+def _needs_timestamp_schema_rebuild(table, frame: pd.DataFrame) -> bool:
+    if "timestamp_utc" not in frame.columns or frame["timestamp_utc"].dropna().empty:
+        return False
+    timestamp_field = next(
+        (
+            field
+            for field in table.schema().fields
+            if field.name == "timestamp_utc"
+        ),
+        None,
+    )
+    return timestamp_field is not None and str(timestamp_field.field_type) == "date"
 
 
 def check_silver_quality_gate(
@@ -263,11 +283,22 @@ def publish_gold(
     results: list[GoldResult] = []
     for mart_name, incoming in marts.items():
         identifier = f"{gold_ns}.{mart_name}"
-        existing = (
-            catalog.load_table(identifier).scan().to_pandas()
-            if catalog.table_exists(identifier)
-            else None
-        )
+        existing = None
+        rebuild = False
+        if catalog.table_exists(identifier):
+            table = catalog.load_table(identifier)
+            if _needs_timestamp_schema_rebuild(table, incoming):
+                if start_date is not None or end_date is not None:
+                    raise ValueError(
+                        f"Tabel {identifier} memiliki timestamp_utc bertipe date; "
+                        "jalankan Gold tanpa start_date/end_date untuk rebuild penuh."
+                    )
+                print(
+                    f"Membangun ulang {identifier}: tipe timestamp_utc lama adalah date."
+                )
+                rebuild = True
+            else:
+                existing = table.scan().to_pandas()
         merged = merge_incremental(
             existing,
             incoming,
@@ -275,7 +306,9 @@ def publish_gold(
             start_date=start_date,
             end_date=end_date,
         )
-        created, location = write_gold_table(catalog, identifier, merged)
+        created, location = write_gold_table(
+            catalog, identifier, merged, rebuild=rebuild
+        )
         results.append(
             GoldResult(
                 table=identifier,

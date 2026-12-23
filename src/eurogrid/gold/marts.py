@@ -444,7 +444,24 @@ def merge_incremental(
             mask &= inc_dates <= end_d
         inc = inc.loc[mask].copy()
 
+    def normalize_temporal_keys(frames: Sequence[pd.DataFrame]) -> None:
+        for column in business_key:
+            if column == date_column:
+                continue
+            values = pd.concat(
+                [frame[column] for frame in frames if column in frame.columns],
+                ignore_index=True,
+            ).dropna()
+            if values.empty or not values.map(
+                lambda value: isinstance(value, (date, datetime, np.datetime64))
+            ).all():
+                continue
+            for frame in frames:
+                if column in frame.columns:
+                    frame[column] = pd.to_datetime(frame[column], utc=True)
+
     if existing is None or existing.empty:
+        normalize_temporal_keys([inc])
         if inc.empty:
             return inc
         return inc.drop_duplicates(subset=list(business_key), keep="last").sort_values(
@@ -464,6 +481,8 @@ def merge_incremental(
         if end_d is not None:
             in_window &= ex_dates <= end_d
         keep_existing = keep_existing.loc[~in_window].copy()
+
+    normalize_temporal_keys([keep_existing, inc])
 
     if inc.empty:
         return keep_existing.sort_values(list(business_key), ignore_index=True)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -12,7 +13,11 @@ from eurogrid.gold.marts import (
     build_mart_hourly_mix,
     merge_incremental,
 )
-from eurogrid.gold.warehouse import check_silver_quality_gate
+from eurogrid.gold.warehouse import (
+    _needs_timestamp_schema_rebuild,
+    check_silver_quality_gate,
+    write_gold_table,
+)
 
 
 def _ts_15m(start: str, periods: int) -> list[pd.Timestamp]:
@@ -177,6 +182,102 @@ def test_merge_incremental_menyamakan_event_date_timestamp_dan_date() -> None:
     assert len(merged) == 1
     assert merged["event_date"].iloc[0] == date(2026, 11, 6)
     assert merged["avg_price_eur_mwh"].iloc[0] == 65.0
+
+
+def test_merge_incremental_menyamakan_timestamp_business_key_date_dan_timestamp() -> None:
+    existing = pd.DataFrame(
+        {
+            "country": ["de"],
+            "bzn": ["DE-LU"],
+            "timestamp_utc": [date(2026, 11, 6)],
+            "load_mw": [100.0],
+        }
+    )
+    incoming = pd.DataFrame(
+        {
+            "country": ["de"],
+            "bzn": ["DE-LU"],
+            "timestamp_utc": [pd.Timestamp("2026-11-06", tz="UTC")],
+            "load_mw": [110.0],
+        }
+    )
+
+    merged = merge_incremental(
+        existing,
+        incoming,
+        business_key=GOLD_MART_KEYS["mart_forecast_features"],
+    )
+
+    assert len(merged) == 1
+    assert merged["timestamp_utc"].iloc[0] == pd.Timestamp("2026-11-06", tz="UTC")
+    assert merged["load_mw"].iloc[0] == 110.0
+
+
+def test_timestamp_schema_date_memerlukan_rebuild_untuk_data_timestamp() -> None:
+    class _LegacyDateTable:
+        def schema(self):
+            return SimpleNamespace(
+                fields=[SimpleNamespace(name="timestamp_utc", field_type="date")]
+            )
+
+    incoming = pd.DataFrame(
+        {
+            "timestamp_utc": pd.Series(
+                [
+                    pd.Timestamp("2026-11-06", tz="UTC"),
+                    pd.Timestamp("2026-11-06 01:00", tz="UTC"),
+                ],
+                dtype=object,
+            )
+        }
+    )
+
+    assert _needs_timestamp_schema_rebuild(_LegacyDateTable(), incoming)
+
+
+def test_write_gold_table_rebuilds_existing_table_when_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Table:
+        def append(self, arrow_table) -> None:
+            self.appended = arrow_table
+
+        def location(self) -> str:
+            return "s3://gold/table"
+
+    class _Catalog:
+        dropped = False
+
+        def table_exists(self, identifier: str) -> bool:
+            return True
+
+        def load_table(self, identifier: str):
+            return SimpleNamespace(schema=lambda: SimpleNamespace(fields=[]))
+
+        def drop_table(self, identifier: str) -> None:
+            self.dropped = True
+
+        def create_table(self, identifier: str, *, schema):
+            self.created_schema = schema
+            return _Table()
+
+    arrow_table = SimpleNamespace(schema="new-schema", column_names=["timestamp_utc"])
+    monkeypatch.setattr(
+        "eurogrid.gold.warehouse.to_gold_arrow", lambda frame: arrow_table
+    )
+    catalog = _Catalog()
+
+    created, location = write_gold_table(
+        catalog,
+        "gold.mart_forecast_features",
+        pd.DataFrame(),
+        rebuild=True,
+    )
+
+    assert catalog.dropped
+    assert catalog.created_schema == "new-schema"
+    assert created
+    assert location == "s3://gold/table"
 
 
 class _FakeScan:
