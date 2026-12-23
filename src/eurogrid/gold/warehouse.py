@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Sequence
 from uuid import uuid4
 
@@ -90,6 +90,10 @@ def to_gold_arrow(frame: pd.DataFrame):
             arrow_type = pa.date32()
             converted = pd.to_datetime(series, errors="coerce").dt.date
             arrays.append(pa.array(converted, type=arrow_type))
+        elif _looks_like_datetime_series(series):
+            converted = pd.to_datetime(series, utc=True, errors="coerce")
+            arrow_type = pa.timestamp("us", tz="UTC")
+            arrays.append(pa.array(converted, type=arrow_type))
         else:
             arrow_type = pa.string()
             arrays.append(pa.array(series.astype("string"), type=arrow_type))
@@ -103,7 +107,15 @@ def _looks_like_date_series(series: pd.Series) -> bool:
     if non_null.empty:
         return False
     first = non_null.iloc[0]
-    return isinstance(first, date)
+    return isinstance(first, date) and not isinstance(first, datetime)
+
+
+def _looks_like_datetime_series(series: pd.Series) -> bool:
+    non_null = series.dropna()
+    if non_null.empty:
+        return False
+    first = non_null.iloc[0]
+    return isinstance(first, datetime)
 
 
 def write_gold_table(catalog, identifier: str, frame: pd.DataFrame) -> tuple[bool, str | None]:
@@ -236,21 +248,23 @@ def publish_gold(
             ]
         else:
             country_load = actual_load
-        feature_frames.append(
-            build_mart_forecast_features(
-                public_power,
-                price,
-                weather,
-                country_load,
-                country=country,
-                bzn=bzn,
-                location=location,
-            )
+        frame = build_mart_forecast_features(
+            public_power,
+            price,
+            weather,
+            country_load,
+            country=country,
+            bzn=bzn,
+            location=location,
         )
+        if not frame.empty:
+            feature_frames.append(frame)
     forecast_features = (
         pd.concat(feature_frames, ignore_index=True)
         if feature_frames
-        else pd.DataFrame()
+        else build_mart_forecast_features(
+            pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+        )
     )
 
     marts = {
